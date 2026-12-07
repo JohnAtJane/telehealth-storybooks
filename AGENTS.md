@@ -35,6 +35,16 @@ the port while it is free; if something else took it, the stack gets a new port 
 asks for camera permission again. Always use the URL `tsb url --localhost` prints now.
 Never use `127.0.0.1:<port>`: the router does not route it.
 
+In the user's own Chrome (Claude in Chrome), the pre-call page asks for the camera only after its
+request-access button is pressed, and Chrome shows the prompt only on the tab in front. With several
+new stacks, open each stack's App story, press that button, and ask the user to bring each tab to the
+front and click Allow. Check with `navigator.permissions.query` until both read `granted`.
+Agents running at once in one Chrome share its window and tab group:
+- Every tab listing shows the other agents' tabs, including their guest `roomUrl`. Never use, copy or close them.
+- `resize_window` resizes the shared window. `gif_creator` allows one recording per tab group:
+  if one is already active, it belongs to another agent. Never stop or export it.
+- They also share the one real camera, so a live preview can go black. Never assert on live video there.
+
 ### Video calls
 - Capture the guest `roomUrl` (not secret) into a variable:
   `GUEST="$(tsb room --dir <worktree> --json | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).roomUrl')"`.

@@ -22,6 +22,7 @@ description: Use when you need the telehealth Storybook of your own admin-app-mo
    curl -s <url>/index.json | node -pe 'Object.values(JSON.parse(require("fs").readFileSync(0, "utf8")).entries).filter((e) => e.title.startsWith("Telehealth Remote/")).map((e) => e.id + "  " + e.name).join("\n")'
    ```
    If your browser blocks `*.localhost` (Claude in Chrome under some organization policies), use `tsb url --localhost --dir <worktree>` (or `tsb url --localhost --dir <worktree> --story <story-id>`) instead: it prints the same stack's `http://localhost:<port>` URL. Grant camera and microphone to that origin; the browser asks once per stack port. A restart reuses the port while it is free; if something else took it, the stack gets a new port and the browser asks for camera permission again, so always use the URL `tsb url --localhost` prints now. Never use `127.0.0.1:<port>`: the router does not route it.
+   In the user's own Chrome, the pre-call page asks for the camera only after its request-access button is pressed, and Chrome shows the prompt only on the tab in front: for several new stacks, press the button on each stack's App story and ask the user to allow each tab in turn. Agents running at once share that Chrome's window and tab group: never touch another agent's tabs, and `gif_creator` allows one recording per group, so skip yours if one is already active.
 4. Do the work against that URL only.
 5. When finished: `tsb stop --dir <worktree>`. The room is kept for next time.
 

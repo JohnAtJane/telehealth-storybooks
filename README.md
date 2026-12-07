@@ -92,6 +92,8 @@ tsb url --localhost --dir <worktree> --story <story-id>
 
 Both URLs work at the same time and serve the same stack. The page still loads the remote from `http://localhost:9000/telehealth-remote/...`; the router sends those requests to the stack whose Storybook port is in their `Origin` (or, only when there is no `Origin`, their `Referer`). A stack keeps its ports across restarts (they are remembered in `~/.tsb/ports/<slug>.json`, and reused while they are free), so the browser asks for camera and microphone permission once per stack port, not on every restart. `127.0.0.1:<port>` is not an alternative: the router never routes requests from it.
 
+In a browser you drive by hand or through an extension, such as Claude in Chrome, Chrome shows the camera prompt only on the tab in front, and the pre-call page asks only after its request-access button is pressed. Allow each new stack's tab in turn. Agents that share one Chrome also share its window and tab group, so one window resize or GIF recording affects them all.
+
 ### Port 9000 conflict with `pnpm start`
 
 The admin repo's root `pnpm start` also serves on port 9000. Run it or tsb, never both: stop `pnpm start` first. `tsb doctor` and `tsb start` fail fast if 9000 is held by anything other than a healthy tsb router. Do not move tsb to another port: Storybook loads remotes from `http://localhost:9000`, so the page would load whatever serves 9000, such as another checkout's remote.
