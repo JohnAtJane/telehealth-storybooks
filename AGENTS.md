@@ -8,6 +8,8 @@ To make your agent read this in every session, add this line to `~/.claude/CLAUD
 @~/tools/telehealth-storybooks/AGENTS.md
 ```
 
+For recipes (parallel agents, video calls, Playwright, making your own skill tsb-aware), see `USE-CASES.md`.
+
 ## Running telehealth Storybook (tsb)
 
 Each worktree runs its own isolated Storybook and telehealth-remote stack through `tsb`.

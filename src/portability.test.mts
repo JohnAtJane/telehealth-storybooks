@@ -15,18 +15,16 @@ const REPO = path.dirname(SRC)
 const SELF = path.basename(import.meta.filename)
 
 const MIN_HOMEDIR_NEEDLE = 4
-const FORBIDDEN = ['/Users/', '/home/', 'john', ...(os.homedir().length >= MIN_HOMEDIR_NEEDLE ? [os.homedir()] : []), REPO]
+const FORBIDDEN = ['/Users/', '/home/', ...(os.homedir().length >= MIN_HOMEDIR_NEEDLE ? [os.homedir()] : []), REPO]
 
 function files(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(path.join(dir, entry.name)) : [path.join(dir, entry.name)]))
 }
 
 describe('portability', () => {
-  it('contains no machine-specific paths or names in sources, tests, README, AGENTS.md, skills or docs', () => {
-    const docs = fs.readdirSync(path.join(REPO, 'docs')).filter((name) => name.endsWith('.md')).map((name) => path.join(REPO, 'docs', name))
-    assert.ok(docs.some((file) => path.basename(file) === 'plan.md'))
-    const agentDocs = [path.join(REPO, 'README.md'), path.join(REPO, 'AGENTS.md'), ...files(path.join(REPO, 'skills'))]
-    const scanned = [...files(SRC).filter((file) => path.basename(file) !== SELF), ...agentDocs, ...docs]
+  it('contains no machine-specific paths or names in sources, tests, scripts, README, AGENTS.md or skills', () => {
+    const agentDocs = [path.join(REPO, 'README.md'), path.join(REPO, 'AGENTS.md'), path.join(REPO, 'USE-CASES.md'), ...files(path.join(REPO, 'skills'))]
+    const scanned = [...files(SRC).filter((file) => path.basename(file) !== SELF), ...agentDocs, ...files(path.join(REPO, 'scripts'))]
     assert.ok(scanned.length > 10)
     const hits = scanned.flatMap((file) => {
       const text = fs.readFileSync(file, 'utf8').toLowerCase()

@@ -129,7 +129,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     slug: { type: 'string', multiple: true, default: [] },
-    out: { type: 'string', default: 'docs/e2e' },
+    out: { type: 'string', default: 'out/e2e' },
     join: { type: 'boolean', default: false },
     'edit-slug': { type: 'string' },
     file: { type: 'string' },
@@ -166,6 +166,6 @@ switch (positionals[0]) {
     await record(values.slug, out, Number(values.seconds))
     break
   default:
-    process.stderr.write('Usage: node scripts/e2e.mts load|hmr|visit|record --slug <slug>... [--out docs/e2e]\n')
+    process.stderr.write('Usage: node scripts/e2e.mts load|hmr|visit|record --slug <slug>... [--out out/e2e]\n')
     process.exit(2)
 }

@@ -100,6 +100,8 @@ The admin repo's root `pnpm start` also serves on port 9000. Run it or tsb, neve
 
 ## Using tsb from an agent
 
+Recipes for common jobs are in [USE-CASES.md](USE-CASES.md).
+
 [AGENTS.md](AGENTS.md) is the contract for coding agents: start with `tsb start --detach`, read the URL with `tsb url`, never use another stack's URL, keep the host room key secret, use fake media only, and stop only your own stack. To have Claude Code read it in every session, add this line to `~/.claude/CLAUDE.md` (for example `@~/tools/telehealth-storybooks/AGENTS.md`):
 
 ```

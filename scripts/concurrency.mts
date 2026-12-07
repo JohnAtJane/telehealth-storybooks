@@ -84,7 +84,7 @@ type Sample = {
 const { values, positionals } = parseArgs({
   options: {
     worktrees: { type: 'boolean', default: false },
-    out: { type: 'string', default: 'docs/concurrency' },
+    out: { type: 'string', default: 'out/concurrency' },
     logs: { type: 'string' },
     hold: { type: 'string', default: '600' },
     sample: { type: 'string', default: '30' },
@@ -94,7 +94,7 @@ const { values, positionals } = parseArgs({
 })
 
 if (!values.worktrees || positionals.length !== 5) {
-  process.stderr.write('Usage: node scripts/concurrency.mts --worktrees <p1> <p2> <p3> <p4> <p5> [--out docs/concurrency] [--hold 600] [--sample 30]\n')
+  process.stderr.write('Usage: node scripts/concurrency.mts --worktrees <p1> <p2> <p3> <p4> <p5> [--out out/concurrency] [--hold 600] [--sample 30]\n')
   process.exit(2)
 }
 

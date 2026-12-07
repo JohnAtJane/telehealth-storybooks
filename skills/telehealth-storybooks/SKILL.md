@@ -7,6 +7,8 @@ description: Use when you need the telehealth Storybook of your own admin-app-mo
 
 `tsb` runs one Storybook and telehealth-remote stack per worktree at `http://<slug>.localhost:9000`, each with its own locked jane-dev Whereby room. This skill is the agent contract in tsb's `AGENTS.md`, plus troubleshooting. When they differ, `AGENTS.md` wins.
 
+Recipes for common jobs are in tsb's `USE-CASES.md`.
+
 `<worktree>` below is your worktree root: `git rev-parse --show-toplevel`.
 
 ## Prerequisites
