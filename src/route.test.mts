@@ -170,6 +170,58 @@ describe('resolveTarget', () => {
     })
   })
 
+  const fromCaller = (origin?: string, referer?: string, url = '/telehealth-remote/remoteEntry.js') =>
+    resolveTarget({ host: 'localhost:9000', url, origin, referer }, stacks)
+
+  it('routes bare-host remote requests from a localhost page by its live Storybook port', () => {
+    assert.deepEqual(fromCaller('http://localhost:6101'), { port: 3101, slug: 'a', rewriteOrigin: true, stripFetchMetadata: true })
+    assert.deepEqual(fromCaller('http://localhost:6102'), { port: 3102, slug: 'b', rewriteOrigin: true, stripFetchMetadata: true })
+  })
+
+  it('falls back to a localhost referer port when there is no origin', () => {
+    assert.deepEqual(fromCaller(undefined, 'http://localhost:6102/iframe.html?id=x'), {
+      port: 3102,
+      slug: 'b',
+      rewriteOrigin: true,
+      stripFetchMetadata: true,
+    })
+  })
+
+  it('reports no-origin for a localhost caller on a port no live stack serves', () => {
+    for (const caller of ['http://localhost:7777', 'http://localhost:9000', 'http://localhost:8008', 'http://localhost', 'http://localhost:3101']) {
+      assert.deepEqual(fromCaller(caller), { error: 'no-origin', slug: null }, caller)
+      assert.deepEqual(fromCaller(undefined, `${caller}/iframe.html`), { error: 'no-origin', slug: null }, caller)
+    }
+  })
+
+  it('never routes by Storybook port for reserved ports, even if a stack records one', () => {
+    const reserved = [stack('r', 9000, 3201), stack('s', 8008, 3202)]
+    for (const port of [9000, 8008]) {
+      assert.deepEqual(
+        resolveTarget({ host: 'localhost:9000', url: '/telehealth-remote/a.js', origin: `http://localhost:${port}` }, reserved),
+        { error: 'no-origin', slug: null },
+      )
+    }
+  })
+
+  it('does not route a 127.0.0.1 caller by port', () => {
+    assert.deepEqual(fromCaller('http://127.0.0.1:6101'), { error: 'unknown-slug', slug: null })
+    assert.deepEqual(fromCaller(undefined, 'http://127.0.0.1:6101/iframe.html'), { error: 'unknown-slug', slug: null })
+  })
+
+  it('keeps non-remote paths on bare localhost unrouted for a localhost caller', () => {
+    assert.deepEqual(fromCaller('http://localhost:6101', undefined, '/iframe.html'), { error: 'no-origin', slug: null })
+  })
+
+  it('keeps slug-host routing unchanged for a localhost-port caller', () => {
+    assert.deepEqual(resolveTarget({ host: 'b.localhost:9000', url: '/telehealth-remote/a.js', origin: 'http://localhost:6101' }, stacks), {
+      port: 3102,
+      slug: 'b',
+      rewriteOrigin: false,
+      stripFetchMetadata: true,
+    })
+  })
+
   it('strips fetch metadata on slug-host remote requests only for localhost callers', () => {
     const remote = (origin?: string, referer?: string) => {
       const target = resolveTarget({ host: 'a.localhost:9000', url: '/telehealth-remote/a.js', origin, referer }, stacks)

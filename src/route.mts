@@ -1,3 +1,4 @@
+import { isReservedPort } from './ports.mts'
 import type { Stack } from './state.mts'
 
 export type RouteError = 'unknown-slug' | 'no-origin'
@@ -11,10 +12,16 @@ export type RouteRequest = { host: string; url: string; origin?: string; referer
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
 const REMOTE_PREFIX = '/telehealth-remote'
 
-function hostnameOf(hostOrUrl: string): string {
+function authorityOf(hostOrUrl: string): string {
   const withoutScheme = hostOrUrl.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-  const authority = withoutScheme.split(/[/?#]/, 1)[0]
-  return authority.replace(/:\d*$/, '').toLowerCase()
+  return withoutScheme.split(/[/?#]/, 1)[0]!
+}
+
+const hostnameOf = (hostOrUrl: string) => authorityOf(hostOrUrl).replace(/:\d*$/, '').toLowerCase()
+
+function portOf(hostOrUrl: string): number | null {
+  const port = /:(\d+)$/.exec(authorityOf(hostOrUrl))?.[1]
+  return port ? Number(port) : null
 }
 
 const isBareLocalhost = (hostOrUrl: string) => hostnameOf(hostOrUrl) === 'localhost'
@@ -35,11 +42,25 @@ export function stripRemotePrefix(url: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`
 }
 
-function routingCaller(origin?: string, referer?: string): string | undefined {
-  if (origin && !isBareLocalhost(origin)) return origin
-  if (referer && !isBareLocalhost(referer)) return referer
-  return undefined
+type Caller = { slug: string | null } | { stack: Stack }
+
+function callerOf(url: string | undefined, stacks: Stack[]): Caller | undefined {
+  if (!url) return undefined
+  if (!isBareLocalhost(url)) return { slug: slugFromHost(url) }
+  const port = portOf(url)
+  const stack = port === null || isReservedPort(port) ? undefined : stacks.find((candidate) => candidate.storybookPort === port)
+  return stack && { stack }
 }
+
+const routingCaller = (origin: string | undefined, referer: string | undefined, stacks: Stack[]) =>
+  callerOf(origin, stacks) ?? callerOf(referer, stacks)
+
+const remoteRoute = (stack: Stack, rewriteOrigin: boolean, stripFetchMetadata: boolean): Route => ({
+  port: stack.remotePort,
+  slug: stack.slug,
+  rewriteOrigin,
+  stripFetchMetadata,
+})
 
 function isLocalCaller(origin?: string, referer?: string): boolean {
   const caller = origin || referer
@@ -53,19 +74,15 @@ export function resolveTarget(req: RouteRequest, stacks: Stack[]): Target {
   const bareHost = isBareLocalhost(req.host)
   let slug: string | null
   if (bareHost) {
-    const caller = routingCaller(req.origin, req.referer)
-    if (!remote || !caller) return { error: 'no-origin', slug: null }
-    slug = slugFromHost(caller)
+    const caller = remote ? routingCaller(req.origin, req.referer, stacks) : undefined
+    if (!caller) return { error: 'no-origin', slug: null }
+    if ('stack' in caller) return remoteRoute(caller.stack, true, true)
+    slug = caller.slug
   } else {
     slug = slugFromHost(req.host)
   }
   const stack = slug ? stacks.find((candidate) => candidate.slug === slug) : undefined
   if (!stack) return { error: 'unknown-slug', slug }
   if (!remote) return { port: stack.storybookPort, slug: stack.slug, rewriteOrigin: false, stripFetchMetadata: false }
-  return {
-    port: stack.remotePort,
-    slug: stack.slug,
-    rewriteOrigin: bareHost,
-    stripFetchMetadata: isLocalCaller(req.origin, req.referer),
-  }
+  return remoteRoute(stack, bareHost, isLocalCaller(req.origin, req.referer))
 }

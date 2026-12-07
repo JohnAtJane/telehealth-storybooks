@@ -13,8 +13,10 @@ describe('parseArgs', () => {
     assert.deepEqual(parseArgs(['start']), { name: 'start', dir: undefined, detach: false })
     assert.deepEqual(parseArgs(['start', '--dir', '/x']), { name: 'start', dir: '/x', detach: false })
     assert.deepEqual(parseArgs(['start', '--detach', '--dir', '/x']), { name: 'start', dir: '/x', detach: true })
-    assert.deepEqual(parseArgs(['url']), { name: 'url', dir: undefined, story: undefined })
-    assert.deepEqual(parseArgs(['url', '--story', 'a--b', '--dir', '/x']), { name: 'url', dir: '/x', story: 'a--b' })
+    assert.deepEqual(parseArgs(['url']), { name: 'url', target: { dir: undefined }, story: undefined, localhost: false })
+    assert.deepEqual(parseArgs(['url', '--story', 'a--b', '--dir', '/x']), { name: 'url', target: { dir: '/x' }, story: 'a--b', localhost: false })
+    assert.deepEqual(parseArgs(['url', '--localhost', 'a-111111']), { name: 'url', target: { slug: 'a-111111' }, story: undefined, localhost: true })
+    assert.deepEqual(parseArgs(['url', '--localhost', '--dir', '/x', '--story', 'a--b']), { name: 'url', target: { dir: '/x' }, story: 'a--b', localhost: true })
     assert.deepEqual(parseArgs(['doctor']), { name: 'doctor', dir: undefined })
     assert.deepEqual(parseArgs(['doctor', '--dir', '/x']), { name: 'doctor', dir: '/x' })
     assert.deepEqual(parseArgs(['ls']), { name: 'ls', json: false })
@@ -50,6 +52,8 @@ describe('parseArgs', () => {
       ['url', '--story'],
       ['url', '--story', ''],
       ['url', 'x'],
+      ['url', '--localhost', '--localhost'],
+      ['url', 'a-111111', '--dir', '/x'],
       ['room', 'a-111111', '--dir', '/x'],
       ['doctor', '--detach'],
     ]) {
@@ -84,6 +88,7 @@ describe('run', () => {
   let stacks: Stack[]
   let slugs: Map<string, string>
   let statuses: Map<string, StartStatus>
+  let removedPorts: string[]
 
   const stack = (slug: string, pid: number): Stack => ({
     slug,
@@ -91,8 +96,8 @@ describe('run', () => {
     branch: 'feat/a',
     supervisorPid: pid,
     supervisorStartedAt: 'Mon Jan 5 10:00:00 2026',
-    storybookPort: 1,
-    remotePort: 2,
+    storybookPort: 51000 + pid,
+    remotePort: 52000 + pid,
     startedAt: new Date(Date.now() - 125 * 60_000).toISOString(),
   })
 
@@ -109,6 +114,9 @@ describe('run', () => {
       },
       readLiveStacks: () => stacks,
       readRoom: () => null,
+      readPortRecord: () => null,
+      removePortRecord: (slug) => void removedPorts.push(slug),
+      gcPortRecords: () => [],
       kill: (pid, signal) => {
         killed.push([pid, signal])
         liveness.set(pid, 'dead')
@@ -146,6 +154,7 @@ describe('run', () => {
     stacks = []
     slugs = new Map([['/cwd/top', 'a-111111'], ['/d/top', 'd-444444']])
     statuses = new Map()
+    removedPorts = []
   })
 
   afterEach(() => fs.rmSync(home, { recursive: true, force: true }))
@@ -233,6 +242,18 @@ describe('run', () => {
     await run(['stop', 'a-111111', '--purge'], deps({ deleteRoom: async (slug) => void purged.push(slug) }))
     assert.deepEqual(killed, [[42, 'SIGTERM']])
     assert.deepEqual(purged, ['a-111111'])
+    assert.deepEqual(removedPorts, ['a-111111'])
+  })
+
+  it('stop --purge removes the port record of a stopped stack with no room, and keeps it without --purge', async () => {
+    const record = { slug: 'gone-333333', worktreePath: '/w/gone', storybookPort: 51001, remotePort: 51002 }
+    await run(['stop', 'gone-333333'], deps({ readPortRecord: () => record }))
+    assert.equal(exitCode, 1)
+    assert.deepEqual(removedPorts, [])
+    exitCode = undefined
+    await run(['stop', 'gone-333333', '--purge'], deps({ readPortRecord: () => record }))
+    assert.equal(exitCode, undefined)
+    assert.deepEqual(removedPorts, ['gone-333333'])
   })
 
   it('room prints guest and host urls, exits 1 without a record', async () => {
@@ -284,8 +305,8 @@ describe('run', () => {
     const room = { slug: 'a-111111', worktreePath: '', meetingId: '1', roomUrl: 'https://g', hostRoomUrl: 'https://h', endDate: '' }
     await run(['ls', '--json'], deps({ readRoom: (slug) => (slug === 'a-111111' ? room : null) }))
     assert.deepEqual(JSON.parse(out), [
-      { slug: 'a-111111', url: 'http://a-111111.localhost:9000', branch: 'feat/a', worktreePath: '/w/a-111111', roomUrl: 'https://g', supervisorPid: 42, startedAt: stacks[0]!.startedAt },
-      { slug: 'b-222222', url: 'http://b-222222.localhost:9000', branch: null, worktreePath: '/w/b-222222', roomUrl: null, supervisorPid: 43, startedAt: stacks[1]!.startedAt },
+      { slug: 'a-111111', url: 'http://a-111111.localhost:9000', localUrl: 'http://localhost:51042', branch: 'feat/a', worktreePath: '/w/a-111111', roomUrl: 'https://g', supervisorPid: 42, startedAt: stacks[0]!.startedAt },
+      { slug: 'b-222222', url: 'http://b-222222.localhost:9000', localUrl: 'http://localhost:51043', branch: null, worktreePath: '/w/b-222222', roomUrl: null, supervisorPid: 43, startedAt: stacks[1]!.startedAt },
     ])
     assert.doesNotMatch(out, /https:\/\/h/)
   })
@@ -307,6 +328,30 @@ describe('run', () => {
     out = ''
     await run(['url', '--story', 'a&b=c'], deps())
     assert.equal(out, 'http://a-111111.localhost:9000/iframe.html?id=a%26b%3Dc&viewMode=story\n')
+  })
+
+  it('url --localhost prints the localhost Storybook URL, by --dir, cwd or slug', async () => {
+    stacks = [stack('a-111111', 42), stack('d-444444', 43)]
+    await run(['url', '--localhost'], deps())
+    assert.equal(out, 'http://localhost:51042\n')
+    out = ''
+    await run(['url', '--localhost', '--dir', '/d', '--story', 'telehealth-app--default'], deps({ env: { TSB_PORT: '9100' } }))
+    assert.equal(out, 'http://localhost:51043/iframe.html?id=telehealth-app--default&viewMode=story\n')
+    out = ''
+    await run(['url', 'd-444444', '--localhost'], deps())
+    assert.equal(out, 'http://localhost:51043\n')
+    out = ''
+    await run(['url', 'd-444444'], deps())
+    assert.equal(out, 'http://d-444444.localhost:9000\n')
+    assert.equal(exitCode, undefined)
+  })
+
+  it('url of a slug with no live stack exits 1, printing nothing on stdout', async () => {
+    stacks = [stack('a-111111', 42)]
+    await run(['url', 'zzz-444444', '--localhost'], deps())
+    assert.equal(exitCode, 1)
+    assert.equal(out, '')
+    assert.equal(err, 'No running stack "zzz-444444".\n')
   })
 
   it("url finds the worktree's stack by path when the branch moved on since it started", async () => {
@@ -412,6 +457,13 @@ describe('run', () => {
     assert.match(err, /tsb: stopped orphaned process group 4321 \(x-1\)\n/)
     assert.equal(out, '')
     assert.equal(exitCode, 1)
+  })
+
+  it('gc removes port records of stale worktrees', async () => {
+    await run(['gc'], deps({ gcPortRecords: () => ['x-1'] }))
+    assert.equal(err, 'tsb: removed port record for x-1\n')
+    assert.equal(out, '')
+    assert.equal(exitCode, undefined)
   })
 
   it('gc removes slug locks left by dead supervisors', async () => {

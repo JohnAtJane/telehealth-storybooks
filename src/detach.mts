@@ -9,7 +9,7 @@ import type { SpawnFn } from './processGroup.mts'
 import { STOP_SIGNALS } from './stackRun.mts'
 import { routerPort } from './router.mts'
 import { logFileOf, logPosition, readLogSince, rotateIfFull, type LogPosition } from './logs.mts'
-import { stackUrl, worktreeSlug } from './slug.mts'
+import { localStackUrl, stackUrl, worktreeSlug } from './slug.mts'
 import {
   ensureStateDir,
   openPrivateAppend,
@@ -76,6 +76,13 @@ type Supervisor = {
 }
 
 type Start = { worktreePath: string; slug: string; url: string; port: number }
+
+const stackUrls = (stack: Stack, port: number) => `${stackUrl(stack.slug, port)} and ${localStackUrl(stack.storybookPort)}`
+
+function readyUrls(start: Start, supervisor: Supervisor): string {
+  const stack = readLiveStacks().find((candidate) => candidate.slug === start.slug && candidate.supervisorPid === supervisor.pid)
+  return stack ? stackUrls(stack, start.port) : start.url
+}
 
 function spawnSupervisor(start: Start, spawn: SpawnFn): Supervisor {
   ensureStateDir('logs')
@@ -206,10 +213,10 @@ async function report(start: Start, supervisor: Supervisor, outcome: Outcome, d:
   const stopHint = `stop it with: tsb stop --dir ${start.worktreePath}`
   switch (outcome.kind) {
     case 'already-running':
-      out(`${outcome.stack.slug} is already running at ${stackUrl(outcome.stack.slug, start.port)}`)
+      out(`${outcome.stack.slug} is already running at ${stackUrls(outcome.stack, start.port)}`)
       return 0
     case 'ready':
-      out(`${start.slug} is ready at ${start.url}`)
+      out(`${start.slug} is ready at ${readyUrls(start, supervisor)}`)
       out(`running detached (supervisor pid ${supervisor.pid})${logHint(supervisor)}; ${stopHint}`)
       return 0
     case 'failed':
@@ -238,7 +245,7 @@ export async function startDetached(worktreePath: string, deps: DetachDeps = {})
   const slug = d.worktreeSlug(worktreePath)
   const running = stackOfWorktree(readLiveStacks(), slug, worktreePath)
   if (running) {
-    d.stdout.write(`tsb: ${running.slug} is already running at ${stackUrl(running.slug, port)}\n`)
+    d.stdout.write(`tsb: ${running.slug} is already running at ${stackUrls(running, port)}\n`)
     return 0
   }
   const start: Start = { worktreePath, slug, url: stackUrl(slug, port), port }

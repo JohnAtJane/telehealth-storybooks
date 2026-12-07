@@ -49,6 +49,8 @@ export type RoomRecord = {
   locked?: true
 }
 
+export type PortRecord = { slug: string; worktreePath: string; storybookPort: number; remotePort: number }
+
 export function tsbHome(): string {
   return process.env.TSB_HOME ?? path.join(os.homedir(), '.tsb')
 }
@@ -122,6 +124,11 @@ const isStack: Validator<Stack> = (value): value is Stack =>
 
 const isRoom: Validator<RoomRecord> = (value): value is RoomRecord =>
   isObject(value) && [value.slug, value.worktreePath, value.meetingId, value.endDate].every(isString) && isUrl(value.roomUrl) && isUrl(value.hostRoomUrl)
+
+const isPortNumber = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= 65535
+
+const isPortRecord: Validator<PortRecord> = (value): value is PortRecord =>
+  isObject(value) && isString(value.slug) && isString(value.worktreePath) && isPortNumber(value.storybookPort) && isPortNumber(value.remotePort)
 
 const START_STATES: readonly unknown[] = ['starting', 'ready', 'failed'] satisfies StartState[]
 
@@ -364,5 +371,25 @@ export function listChildGroups(): ChildGroups[] {
   return recordFiles('children').flatMap((file) => {
     const record = readRecord(file, isChildGroups)
     return record ? [record] : []
+  })
+}
+
+export function readPortRecord(slug: string): PortRecord | null {
+  const record = readRecord(recordPath('ports', slug), isPortRecord)
+  return record?.slug === slug ? record : null
+}
+
+export function writePortRecord(record: PortRecord): void {
+  writeRecord('ports', record.slug, record)
+}
+
+export function removePortRecord(slug: string): void {
+  fs.rmSync(recordPath('ports', slug), { force: true })
+}
+
+export function listPortRecords(): PortRecord[] {
+  return recordFiles('ports').flatMap((file) => {
+    const record = readRecord(file, isPortRecord)
+    return record && path.basename(file, '.json') === record.slug ? [record] : []
   })
 }

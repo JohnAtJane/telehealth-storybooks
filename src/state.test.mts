@@ -7,6 +7,10 @@ import {
   LivenessCache,
   startingStatusOf,
   listChildGroups,
+  listPortRecords,
+  readPortRecord,
+  removePortRecord,
+  writePortRecord,
   listRooms,
   onMalformedRecord,
   readLiveStacks,
@@ -270,6 +274,37 @@ describe('rooms', () => {
     fs.writeFileSync(corrupt, '{nope')
     assert.deepEqual(listRooms(), [room('a')])
     assert.equal(fs.existsSync(corrupt), true)
+  })
+})
+
+describe('port records', () => {
+  const ports = (slug: string) => ({ slug, worktreePath: `/w/${slug}`, storybookPort: 51001, remotePort: 51002 })
+
+  it('round-trips, lists and removes a record', () => {
+    writePortRecord(ports('a'))
+    assert.deepEqual(readPortRecord('a'), ports('a'))
+    assert.deepEqual(listPortRecords(), [ports('a')])
+    removePortRecord('a')
+    assert.equal(readPortRecord('a'), null)
+    assert.deepEqual(listPortRecords(), [])
+  })
+
+  it('writes the record owner-only', () => {
+    writePortRecord(ports('a'))
+    assert.equal(fs.statSync(path.join(tsbHome(), 'ports', 'a.json')).mode & 0o777, 0o600)
+    assert.equal(fs.statSync(path.join(tsbHome(), 'ports')).mode & 0o777, 0o700)
+  })
+
+  it('ignores malformed records and records filed under another slug', () => {
+    const dir = path.join(tsbHome(), 'ports')
+    writePortRecord(ports('a'))
+    fs.writeFileSync(path.join(dir, 'zero.json'), JSON.stringify({ ...ports('zero'), storybookPort: 0 }))
+    fs.writeFileSync(path.join(dir, 'big.json'), JSON.stringify({ ...ports('big'), remotePort: 70000 }))
+    fs.writeFileSync(path.join(dir, 'text.json'), JSON.stringify({ ...ports('text'), remotePort: '51002' }))
+    fs.writeFileSync(path.join(dir, 'corrupt.json'), '{nope')
+    fs.writeFileSync(path.join(dir, 'moved.json'), JSON.stringify(ports('other')))
+    assert.deepEqual(listPortRecords(), [ports('a')])
+    for (const slug of ['zero', 'big', 'text', 'corrupt', 'moved']) assert.equal(readPortRecord(slug), null, slug)
   })
 })
 

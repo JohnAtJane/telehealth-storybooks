@@ -4,13 +4,13 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { DescendantTracker } from './descendantTracker.mts'
 import { currentBranch } from './git.mts'
-import { freePorts } from './ports.mts'
 import { readRemoteName, type Ports } from './probe.mts'
 import { flushOutput, killGroup, liveGroupLeaders } from './processGroup.mts'
 import { describeProcess } from './processIdentity.mts'
 import { ROUTER_PORT, routerPort } from './router.mts'
-import { slugFor, stackUrl } from './slug.mts'
+import { localStackUrl, slugFor, stackUrl } from './slug.mts'
 import { acquireSlugLock, SlugLockedError } from './slugLock.mts'
+import { stickyPortsFor } from './stickyPorts.mts'
 import { Abort, reportStatus, saveChildGroups, startChild, whenStopped, type Run } from './stackRun.mts'
 import { isAlive, readChildGroups, readLiveStacks, writeStack, type Stack } from './state.mts'
 import { RoomGuardRefusedError } from './whereby.mts'
@@ -103,6 +103,11 @@ async function collectStaleRooms(run: Run): Promise<void> {
     await run.deps.gcRooms()
   } catch (error) {
     run.warn(`room cleanup failed: ${(error as Error).message}`)
+  }
+  try {
+    run.deps.gcPortRecords()
+  } catch (error) {
+    run.warn(`port record cleanup failed: ${(error as Error).message}`)
   }
 }
 
@@ -206,7 +211,7 @@ export async function startStack(run: Run, worktreePath: string): Promise<void> 
   if (buildCode === null) return
   if (buildCode !== 0) throw new Abort(`build failed with code ${buildCode}`, buildCode)
 
-  const [remote, storybook] = await freePorts(2)
+  const { remote, storybook } = await stickyPortsFor(slug, worktreePath)
   const roomEnv = await roomEnvFor(run, slug, worktreePath)
   if (run.stopped.aborted) return
   for (const spec of planProcesses(worktreePath, { remote, storybook }, roomEnv)) startDevServer(run, spec)
@@ -227,5 +232,5 @@ export async function startStack(run: Run, worktreePath: string): Promise<void> 
   writeStack(stack)
   run.registeredSlug = slug
   reportStatus(run, 'ready')
-  run.deps.stdout.write(`tsb: ${slug} is ready at ${url}\n`)
+  run.deps.stdout.write(`tsb: ${slug} is ready at ${url} and ${localStackUrl(storybook)}\n`)
 }

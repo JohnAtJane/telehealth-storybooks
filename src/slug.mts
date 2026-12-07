@@ -26,3 +26,5 @@ export function slugFor(worktreePath: string, branch: string | null): string {
 export const worktreeSlug = (worktreePath: string): string => slugFor(worktreePath, currentBranch(worktreePath))
 
 export const stackUrl = (slug: string, port: number) => `http://${slug}.localhost:${port}`
+
+export const localStackUrl = (storybookPort: number) => `http://localhost:${storybookPort}`

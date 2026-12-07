@@ -159,6 +159,30 @@ describe('startRouter', () => {
     assert.deepEqual(JSON.parse(reply.body), { name: 'remote-a', url: '/remoteEntry.js' })
   })
 
+  it('routes remote requests from a localhost Storybook page by its port, like a slug caller', async () => {
+    const byOrigin = await request(routerPort, '/telehealth-remote/mf-manifest.json', {
+      host: 'localhost:9000',
+      origin: `http://localhost:${storybookB.port}`,
+      'sec-fetch-site': 'same-site',
+    })
+    assert.deepEqual(JSON.parse(byOrigin.body), { name: 'remote-b', url: '/mf-manifest.json' })
+    assert.equal(remoteB.seen[0].headers.origin, `http://localhost:${remoteB.port}`)
+    assert.equal(remoteB.seen[0].headers['sec-fetch-site'], undefined)
+    const byReferer = await request(routerPort, '/telehealth-remote/remoteEntry.js', {
+      host: 'localhost:9000',
+      referer: `http://localhost:${storybookA.port}/`,
+    })
+    assert.deepEqual(JSON.parse(byReferer.body), { name: 'remote-a', url: '/remoteEntry.js' })
+  })
+
+  it('never routes remote requests by a 127.0.0.1 caller or a port no live stack serves', async () => {
+    const loopback = await request(routerPort, '/telehealth-remote/a.js', { host: 'localhost:9000', origin: `http://127.0.0.1:${storybookA.port}` })
+    const remotePort = await request(routerPort, '/telehealth-remote/a.js', { host: 'localhost:9000', origin: `http://localhost:${remoteA.port}` })
+    assert.equal(loopback.status, 502)
+    assert.equal(remotePort.status, 421)
+    assert.deepEqual([...remoteA.seen, ...remoteB.seen], [])
+  })
+
   it('drops sec-fetch headers on remote-bound requests', async () => {
     await request(routerPort, '/telehealth-remote/remoteEntry.js', {
       host: 'localhost:9000',
@@ -236,6 +260,8 @@ describe('startRouter', () => {
     assert.match(reply.body, /zzz/)
     assert.match(reply.body, new RegExp(`href="http://a\\.localhost:${routerPort}/"`))
     assert.match(reply.body, new RegExp(`href="http://b\\.localhost:${routerPort}/"`))
+    assert.match(reply.body, new RegExp(`href="http://localhost:${storybookA.port}/"`))
+    assert.match(reply.body, new RegExp(`href="http://localhost:${storybookB.port}/"`))
   })
 
   it('renders a no-origin page with status 421', async () => {
@@ -494,5 +520,6 @@ describe('errorPage', () => {
     assert.doesNotMatch(html, /<x>/)
     assert.match(html, /&lt;x&gt;/)
     assert.match(html, /href="http:\/\/a\.localhost:9123\/"/)
+    assert.match(html, /href="http:\/\/localhost:1\/"/)
   })
 })

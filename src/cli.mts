@@ -10,7 +10,9 @@ import { routerPort } from './router.mts'
 import { probeRouter, type RouterHealth } from './health.mts'
 import {
   readLiveStacks,
+  readPortRecord,
   readRoom,
+  removePortRecord,
   readStartStatus,
   stackLiveness,
   stackOfWorktree,
@@ -22,7 +24,8 @@ import {
   type Supervisor,
 } from './state.mts'
 import { reapOrphanedGroups, type ReapedGroup } from './orphans.mts'
-import { isSlug, stackUrl, worktreeSlug } from './slug.mts'
+import { isSlug, localStackUrl, stackUrl, worktreeSlug } from './slug.mts'
+import { gcPortRecords } from './stickyPorts.mts'
 import { reclaimStaleLocks } from './slugLock.mts'
 import { runStack } from './supervisor.mts'
 import { deleteRoom, gcRooms } from './whereby.mts'
@@ -32,7 +35,7 @@ export type Target = { slug: string } | { dir: string | undefined }
 export type Command =
   | { name: 'start'; dir: string | undefined; detach: boolean }
   | { name: 'doctor'; dir: string | undefined }
-  | { name: 'url'; dir: string | undefined; story: string | undefined }
+  | { name: 'url'; target: Target; story: string | undefined; localhost: boolean }
   | { name: 'ls'; json: boolean }
   | { name: 'stop'; target: Target; purge: boolean }
   | { name: 'room'; target: Target; json: boolean }
@@ -43,7 +46,7 @@ export type Command =
 const USAGE = `Usage:
   tsb start [--detach] [--dir <path>]
   tsb doctor [--dir <path>]
-  tsb url [--dir <path>] [--story <story-id>]
+  tsb url [<slug> | --dir <path>] [--localhost] [--story <story-id>]
   tsb ls [--json]
   tsb stop [<slug> | --dir <path>] [--purge]
   tsb room [<slug> | --dir <path>] [--json]
@@ -84,10 +87,15 @@ function slugArg(text: string | undefined): string {
   return text
 }
 
+function parseTargetFlags(args: string[], { values = [], switches = [] }: FlagSpec): Parsed & { target: Target } {
+  const parsed = parseFlags(args, { values: ['--dir', ...values], switches, positionals: 1 })
+  if (parsed.positionals.length > 0 && parsed.values.has('--dir')) throw usageError()
+  const target: Target = parsed.positionals.length > 0 ? { slug: slugArg(parsed.positionals[0]) } : { dir: parsed.values.get('--dir') }
+  return { ...parsed, target }
+}
+
 function parseTarget(args: string[], switch_: string): { target: Target; switched: boolean } {
-  const { positionals, values, switches } = parseFlags(args, { values: ['--dir'], switches: [switch_], positionals: 1 })
-  if (positionals.length > 0 && values.has('--dir')) throw usageError()
-  const target: Target = positionals.length > 0 ? { slug: slugArg(positionals[0]) } : { dir: values.get('--dir') }
+  const { target, switches } = parseTargetFlags(args, { switches: [switch_] })
   return { target, switched: switches.has(switch_) }
 }
 
@@ -102,8 +110,8 @@ export function parseArgs(argv: string[]): Command {
     case 'launch-config':
       return { name, dir: parseFlags(args, { values: ['--dir'] }).values.get('--dir') }
     case 'url': {
-      const { values } = parseFlags(args, { values: ['--dir', '--story'] })
-      return { name, dir: values.get('--dir'), story: values.get('--story') }
+      const { target, values, switches } = parseTargetFlags(args, { values: ['--story'], switches: ['--localhost'] })
+      return { name, target, story: values.get('--story'), localhost: switches.has('--localhost') }
     }
     case 'ls':
       return { name, json: parseFlags(args, { switches: ['--json'] }).switches.has('--json') }
@@ -141,6 +149,9 @@ export type CliDeps = {
   exit: (code: number) => void
   readLiveStacks: () => Stack[]
   readRoom: typeof readRoom
+  readPortRecord: typeof readPortRecord
+  removePortRecord: (slug: string) => void
+  gcPortRecords: () => string[]
   kill: (pid: number, signal: NodeJS.Signals) => void
   stackLiveness: (supervisor: Supervisor) => StackLiveness
   probeRouter: (port: number) => Promise<RouterHealth>
@@ -168,6 +179,9 @@ const defaultDeps = (): CliDeps => ({
   exit: (code) => process.exit(code),
   readLiveStacks,
   readRoom,
+  readPortRecord,
+  removePortRecord,
+  gcPortRecords: () => gcPortRecords(),
   kill: (pid, signal) => process.kill(pid, signal),
   stackLiveness: (stack) => stackLiveness(stack),
   probeRouter: (port) => probeRouter(port),
@@ -214,6 +228,7 @@ function list(command: Extract<Command, { name: 'ls' }>, deps: CliDeps): void {
     const entries = stacks.map((stack) => ({
       slug: stack.slug,
       url: stackUrl(stack.slug, port),
+      localUrl: localStackUrl(stack.storybookPort),
       branch: stack.branch,
       worktreePath: stack.worktreePath,
       roomUrl: deps.readRoom(stack.slug)?.roomUrl ?? null,
@@ -291,12 +306,13 @@ async function stop(command: Extract<Command, { name: 'stop' }>, deps: CliDeps):
     deps.stdout.write(`Stopping ${stack.slug}\n`)
     await waitForExit(stack, deps)
     deps.stdout.write(`Stopped ${stack.slug}\n`)
-  } else if (!(command.purge && deps.readRoom(slug))) {
+  } else if (!(command.purge && (deps.readRoom(slug) || deps.readPortRecord(slug)))) {
     const slugs = live.filter((candidate) => candidate !== listed).map((candidate) => candidate.slug).join(', ') || 'none'
     throw new Failure(`${missing} Live stacks: ${slugs}`)
   }
   if (command.purge) {
     await deps.deleteRoom(slug)
+    deps.removePortRecord(slug)
     deps.stdout.write(`Deleted room for ${slug}\n`)
   }
 }
@@ -323,16 +339,27 @@ function room(command: Extract<Command, { name: 'room' }>, deps: CliDeps): void 
   deps.stdout.write(`guest: ${record.roomUrl}\nhost:  ${record.hostRoomUrl}\n`)
 }
 
-function url(command: Extract<Command, { name: 'url' }>, deps: CliDeps): void {
-  const { worktree, slug, stack } = findWorktreeStack(command.dir, deps)
+function urlStack(target: Target, deps: CliDeps): Stack {
+  if ('slug' in target) {
+    const stack = deps.readLiveStacks().find((candidate) => candidate.slug === target.slug)
+    if (!stack) throw new Failure(`No running stack "${target.slug}".`)
+    return stack
+  }
+  const { worktree, slug, stack } = findWorktreeStack(target.dir, deps)
   if (!stack) throw new Failure(`No running stack for ${worktree} (slug ${slug}). Start it with: tsb start --detach --dir ${worktree}`)
-  const base = stackUrl(stack.slug, routerPort(deps.env.TSB_PORT))
+  return stack
+}
+
+function url(command: Extract<Command, { name: 'url' }>, deps: CliDeps): void {
+  const stack = urlStack(command.target, deps)
+  const base = command.localhost ? localStackUrl(stack.storybookPort) : stackUrl(stack.slug, routerPort(deps.env.TSB_PORT))
   deps.stdout.write(command.story ? `${base}/iframe.html?id=${encodeURIComponent(command.story)}&viewMode=story\n` : `${base}\n`)
 }
 
 async function gc(deps: CliDeps): Promise<void> {
   for (const { slug, pgid } of deps.reapOrphans()) deps.stderr.write(`tsb: stopped orphaned process group ${pgid} (${slug})\n`)
   for (const slug of deps.reclaimStaleLocks()) deps.stderr.write(`tsb: removed stale lock for ${slug}\n`)
+  for (const slug of deps.gcPortRecords()) deps.stderr.write(`tsb: removed port record for ${slug}\n`)
   try {
     const deleted = await deps.gcRooms()
     deps.stdout.write(deleted.map((slug) => `${slug}\n`).join(''))

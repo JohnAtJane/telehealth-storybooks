@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { SPAWN_ESCAPEE, parseEscapee, type Escapee } from './escapee.fixture.mts'
 import { slugFor } from './slug.mts'
-import { listChildGroups, onMalformedRecord, readStartStatus, removeStack, tsbHome, writeChildGroups, writeStack, type RoomRecord, type Stack } from './state.mts'
+import { listChildGroups, onMalformedRecord, readPortRecord, readStartStatus, removeStack, tsbHome, writeChildGroups, writeStack, type RoomRecord, type Stack } from './state.mts'
 import { currentBootTime, describeProcess } from './processIdentity.mts'
 import { probeDevServers } from './probe.mts'
 import { KILL_GRACE_MS } from './processGroup.mts'
@@ -141,6 +141,7 @@ function deps(overrides: SupervisorDeps & FakeOptions = {}) {
     ensureRouter: async () => {},
     ensureRoom: async () => stubRoom(ROOM_URL),
     gcRooms: async () => [],
+    gcPortRecords: () => [],
     probe: (ports, options) => probeDevServers(ports, { ...options, intervalMs: 25, timeoutMs: 15000 }),
     exit: (code) => resolveExit(code),
     stdout,
@@ -386,6 +387,23 @@ describe('runStack', () => {
     process.emit('SIGTERM')
     await exited
     await run
+  })
+
+  it('prints both URLs when ready and keeps the same ports across a restart', async () => {
+    const startOnce = async () => {
+      const { deps: d, exited } = deps()
+      const run = runStack(worktree, d)
+      await waitFor(() => readStartStatus(slug())?.state === 'ready', 'ready status')
+      const { storybookPort, remotePort } = readStack()
+      process.emit('SIGTERM')
+      await exited
+      await run
+      return { storybookPort, remotePort }
+    }
+    const first = await startOnce()
+    assert.match(stdout.text(), new RegExp(`is ready at http://${slug()}\\.localhost:9123 and http://localhost:${first.storybookPort}\n`))
+    assert.deepEqual(readPortRecord(slug()), { slug: slug(), worktreePath: worktree, ...first })
+    assert.deepEqual(await startOnce(), first)
   })
 
   it('reports starting, then ready once the stack file exists, and drops the status when stopped', async () => {

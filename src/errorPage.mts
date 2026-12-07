@@ -1,4 +1,5 @@
 import type { RouteError } from './route.mts'
+import { localStackUrl, stackUrl } from './slug.mts'
 import type { Stack } from './state.mts'
 
 export type PageError = RouteError | 'upstream-unreachable'
@@ -24,7 +25,7 @@ function hint(error: PageError): string {
     case 'unknown-slug':
       return 'Run <code>tsb start</code> in its worktree, or pick a running stack below.'
     case 'no-origin':
-      return 'Open a stack through its <code>&lt;slug&gt;.localhost</code> URL below.'
+      return 'Open a stack through one of its URLs below.'
     case 'upstream-unreachable':
       return 'Its dev server may still be starting or may have crashed. Run <code>tsb start</code> in its worktree to restart it.'
   }
@@ -33,9 +34,10 @@ function hint(error: PageError): string {
 function stackList(stacks: Stack[], port: number): string {
   if (stacks.length === 0) return '<p>No stacks are running.</p>'
   const items = stacks
-    .map(({ slug }) => {
-      const url = `http://${escapeHtml(slug)}.localhost:${port}/`
-      return `<li><a href="${url}">${escapeHtml(slug)}</a></li>`
+    .map(({ slug, storybookPort }) => {
+      const url = `${stackUrl(escapeHtml(slug), port)}/`
+      const localUrl = `${localStackUrl(storybookPort)}/`
+      return `<li><a href="${url}">${escapeHtml(slug)}</a> (<a href="${localUrl}">${localUrl}</a>)</li>`
     })
     .join('')
   return `<p>Running stacks:</p><ul>${items}</ul>`

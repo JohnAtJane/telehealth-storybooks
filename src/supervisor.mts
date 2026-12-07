@@ -9,6 +9,7 @@ import { currentBootTime } from './processIdentity.mts'
 import { reclaimStaleLocks } from './slugLock.mts'
 import { Abort, reportStatus, STOP_SIGNALS, whenStopped, type Resolved, type Run, type SupervisorDeps } from './stackRun.mts'
 import { startStack } from './stackStartup.mts'
+import { gcPortRecords } from './stickyPorts.mts'
 import { removeChildGroups, removeStack, removeStartStatusOf, writeChildGroups } from './state.mts'
 import { ensureRoom, gcRooms } from './whereby.mts'
 
@@ -25,6 +26,7 @@ function resolveDeps(deps: SupervisorDeps): Resolved {
     spawn: nodeSpawn,
     ensureRoom,
     gcRooms: () => gcRooms(),
+    gcPortRecords: () => gcPortRecords(),
     ensureRouter: (port) => ensureRouter(port),
     probe: probeDevServers,
     reapOrphans: (heldSlug) => reapOrphanedGroups({ heldSlug }),

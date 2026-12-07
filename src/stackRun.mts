@@ -12,6 +12,7 @@ export type SupervisorDeps = {
   spawn?: SpawnFn
   ensureRoom?: typeof ensureRoom
   gcRooms?: () => Promise<string[]>
+  gcPortRecords?: () => string[]
   ensureRouter?: (port: number) => Promise<void>
   probe?: (target: ProbeTarget, options: ProbeOptions) => Promise<void>
   reapOrphans?: (heldSlug: string) => ReapedGroup[]

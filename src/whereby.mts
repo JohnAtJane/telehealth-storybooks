@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { branchState, worktreeLiveness, type Liveness } from './git.mts'
-import { slugFor } from './slug.mts'
 import { redactEvidence } from './redactEvidence.mts'
-import { heldSlugLocks } from './slugLock.mts'
-import { inspectRoomFile, listRooms, readLiveStacks, readRoom, removeRoom, roomFile, setAsideRoom, writeRoom, type RoomRecord } from './state.mts'
+import { staleRecords, type StaleDeps } from './staleRecords.mts'
+import { inspectRoomFile, listRooms, readRoom, removeRoom, roomFile, setAsideRoom, writeRoom, type RoomRecord } from './state.mts'
 
 export const ALLOWED_ROOM_HOST = 'jane-dev.whereby.com'
 export const ROOM_TTL_DAYS = 14
@@ -16,13 +14,10 @@ export class RoomGuardRefusedError extends Error {
 }
 const MS_PER_HOUR = 60 * 60 * 1000
 
-export type WherebyDeps = {
+export type WherebyDeps = StaleDeps & {
   fetch?: typeof fetch
   now?: () => Date
   apiKey?: string | null
-  worktreeLiveness?: (path: string) => Liveness
-  currentSlug?: (worktreePath: string) => string | 'unknown'
-  heldSlugs?: () => Set<string>
   warn?: (message: string) => void
 }
 
@@ -330,35 +325,13 @@ export async function deleteRoom(slug: string, deps: WherebyDeps = {}): Promise<
   removeRoom(slug)
 }
 
-function currentSlugOf(worktreePath: string): string | 'unknown' {
-  const state = branchState(worktreePath)
-  return state === 'unknown' ? 'unknown' : slugFor(worktreePath, state.branch)
-}
-
-const heldSlugs = () => new Set([...readLiveStacks().map((stack) => stack.slug), ...heldSlugLocks()])
-
-type StaleCheck = Required<Pick<WherebyDeps, 'worktreeLiveness' | 'currentSlug'>> & { held: Set<string> }
-
-function isStale(room: RoomRecord, { worktreeLiveness: liveness, currentSlug, held }: StaleCheck): boolean {
-  const state = liveness(room.worktreePath)
-  if (state !== 'alive') return state === 'gone'
-  if (held.has(room.slug)) return false
-  const current = currentSlug(room.worktreePath)
-  return current !== 'unknown' && current !== room.slug
-}
-
 export async function gcRooms(deps: WherebyDeps = {}): Promise<string[]> {
   const apiKey = deps.apiKey === undefined ? getApiKey() : deps.apiKey
   if (!apiKey) return []
-  const check: StaleCheck = {
-    worktreeLiveness: deps.worktreeLiveness ?? ((worktreePath) => worktreeLiveness(worktreePath)),
-    currentSlug: deps.currentSlug ?? currentSlugOf,
-    held: (deps.heldSlugs ?? heldSlugs)(),
-  }
   const resolved = { ...deps, apiKey }
   const deleted: string[] = []
   const failures: { slug: string; error: unknown }[] = []
-  for (const room of listRooms().filter((candidate) => isStale(candidate, check))) {
+  for (const room of staleRecords(listRooms(), deps)) {
     try {
       await deleteRoom(room.slug, resolved)
       deleted.push(room.slug)

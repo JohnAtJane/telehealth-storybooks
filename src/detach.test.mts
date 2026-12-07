@@ -152,7 +152,7 @@ describe('startDetached', () => {
     assert.ok(isAlive(child.pid!), 'the supervisor did not outlive the wait')
     assert.equal(
       out,
-      `tsb: ${SLUG} is ready at http://${SLUG}.localhost:9123\n` +
+      `tsb: ${SLUG} is ready at http://${SLUG}.localhost:9123 and http://localhost:1\n` +
         `tsb: running detached (supervisor pid ${child.pid})${`; log: ${logFile()}`}; stop it with: tsb stop --dir ${worktree}\n`,
     )
     assert.equal(err, '')
@@ -223,7 +223,7 @@ describe('startDetached', () => {
       startedAt: new Date().toISOString(),
     })
     assert.equal(await startDetached(worktree, deps('ready', { runDoctor: async () => assert.fail('ran doctor') })), 0)
-    assert.equal(out, 'tsb: old-branch-123456 is already running at http://old-branch-123456.localhost:9123\n')
+    assert.equal(out, 'tsb: old-branch-123456 is already running at http://old-branch-123456.localhost:9123 and http://localhost:1\n')
     assert.deepEqual(spawned, [])
   })
 
@@ -329,13 +329,13 @@ describe('startDetached', () => {
     })
     writeStartStatus({ slug: SLUG, worktreePath: worktree, url: 'u', supervisorPid: process.pid, supervisorStartedAt: describeProcess(process.pid)!.startedAt, state: 'ready', updatedAt: '' })
     assert.equal(await started, 0)
-    assert.match(out, new RegExp(`^tsb: ${SLUG} is ready at http://${SLUG}\\.localhost:9123\n`))
+    assert.match(out, new RegExp(`^tsb: ${SLUG} is ready at http://${SLUG}\\.localhost:9123 and http://localhost:1\n`))
     assert.equal(err, `tsb: ${SLUG} is being started by supervisor pid ${process.pid}; waiting for it\n`)
   })
 
   it('reports already running, exit 0, when a concurrent start won and is already ready', async () => {
     assert.equal(await startDetached(worktree, deps('lose-to-running')), 0)
-    assert.equal(out, 'tsb: winner-654321 is already running at http://winner-654321.localhost:9123\n')
+    assert.equal(out, 'tsb: winner-654321 is already running at http://winner-654321.localhost:9123 and http://localhost:1\n')
     assert.equal(err, '')
   })
 
