@@ -310,11 +310,17 @@ async function stop(command: Extract<Command, { name: 'stop' }>, deps: CliDeps):
     const slugs = live.filter((candidate) => candidate !== listed).map((candidate) => candidate.slug).join(', ') || 'none'
     throw new Failure(`${missing} Live stacks: ${slugs}`)
   }
-  if (command.purge) {
-    await deps.deleteRoom(slug)
-    deps.removePortRecord(slug)
-    deps.stdout.write(`Deleted room for ${slug}\n`)
-  }
+  if (command.purge) await purge(slug, deps)
+}
+
+async function purge(slug: string, deps: CliDeps): Promise<void> {
+  const hadPorts = deps.readPortRecord(slug) !== null
+  const hadRoom = deps.readRoom(slug) !== null
+  deps.removePortRecord(slug)
+  if (hadPorts) deps.stdout.write(`Forgot ports for ${slug}\n`)
+  await deps.deleteRoom(slug)
+  if (hadRoom) deps.stdout.write(`Deleted room for ${slug}\n`)
+  if (!hadPorts && !hadRoom) deps.stdout.write(`No room or ports recorded for ${slug}\n`)
 }
 
 function roomOf(target: Target, deps: CliDeps): NonNullable<ReturnType<typeof readRoom>> {

@@ -7,7 +7,7 @@ import httpProxy from 'http-proxy'
 import { HEALTH_PATH, probeRouter } from './health.mts'
 import { redirectOutput, rotatingLog, routerLogFile } from './logs.mts'
 import { errorPage, type PageError } from './errorPage.mts'
-import { isRemotePath, resolveTarget, stripRemotePrefix } from './route.mts'
+import { isLocalhostName, isRemotePath, resolveTarget, stripRemotePrefix } from './route.mts'
 import { execWithin } from './processIdentity.mts'
 import { ensureStateDir, LivenessCache, readLiveStacks, tsbHome, writePrivateFile } from './state.mts'
 
@@ -56,9 +56,12 @@ function boundResponseWait(proxyReq: http.ClientRequest, timeoutMs: number): voi
   proxyReq.once('response', () => proxyReq.setTimeout(0))
 }
 
-function sendPage(res: http.ServerResponse, status: number, error: PageError, slug: string | null, port: number) {
+// Only localhost pages list stacks, so a DNS-rebound page cannot read their long-lived ports.
+const listedStacks = (host: string | undefined) => (isLocalhostName(host ?? '') ? liveStacks() : null)
+
+function sendPage(res: http.ServerResponse, status: number, error: PageError, slug: string | null, port: number, host: string | undefined) {
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(errorPage(error, slug, liveStacks(), port))
+  res.end(errorPage(error, slug, listedStacks(host), port))
 }
 
 function rejectUpgrade(socket: Duplex, status: number): void {
@@ -96,12 +99,13 @@ export function startRouter(port: number, { log = logToStderr, upstreamTimeoutMs
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       return void res.end(JSON.stringify({ ok: true, pid: process.pid, rss: process.memoryUsage().rss }))
     }
+    const host = req.headers.host
     const routed = route(req)
-    if ('error' in routed) return sendPage(res, routed.status, routed.error, routed.slug, listeningPort)
+    if ('error' in routed) return sendPage(res, routed.status, routed.error, routed.slug, listeningPort, host)
     proxy.web(req, res, { target: routed.target }, (error) => {
       logProxyError(routed.slug, req.method, routed.url, error)
       if (res.headersSent) return void res.destroy()
-      sendPage(res, 502, 'upstream-unreachable', routed.slug, listeningPort)
+      sendPage(res, 502, 'upstream-unreachable', routed.slug, listeningPort, host)
     })
   })
 

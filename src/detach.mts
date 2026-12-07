@@ -79,11 +79,6 @@ type Start = { worktreePath: string; slug: string; url: string; port: number }
 
 const stackUrls = (stack: Stack, port: number) => `${stackUrl(stack.slug, port)} and ${localStackUrl(stack.storybookPort)}`
 
-function readyUrls(start: Start, supervisor: Supervisor): string {
-  const stack = readLiveStacks().find((candidate) => candidate.slug === start.slug && candidate.supervisorPid === supervisor.pid)
-  return stack ? stackUrls(stack, start.port) : start.url
-}
-
 function spawnSupervisor(start: Start, spawn: SpawnFn): Supervisor {
   ensureStateDir('logs')
   const file = logFileOf(start.slug)
@@ -136,11 +131,11 @@ function exitReason(supervisor: Supervisor, exit: Exit): string {
   return `the supervisor (pid ${supervisor.pid}) exited${how} before the stack was ready`
 }
 
-type Outcome = { kind: 'ready' | 'timeout' | 'interrupted' } | { kind: 'already-running'; stack: Stack } | { kind: 'failed'; reason: string }
+type Outcome = { kind: 'timeout' | 'interrupted' } | { kind: 'ready' | 'already-running'; stack: Stack } | { kind: 'failed'; reason: string }
 
-async function isServing(start: Start, supervisor: Supervisor, d: Resolved): Promise<boolean> {
-  const registered = readLiveStacks().some((stack) => stack.slug === start.slug && stack.supervisorPid === supervisor.pid)
-  return registered && (await d.probeRouter(start.port)).state === 'tsb'
+async function servingStack(start: Start, supervisor: Supervisor, d: Resolved): Promise<Stack | null> {
+  const registered = readLiveStacks().find((stack) => stack.slug === start.slug && stack.supervisorPid === supervisor.pid)
+  return registered && (await d.probeRouter(start.port)).state === 'tsb' ? registered : null
 }
 
 type Waited = { outcome: Outcome; supervisor: Supervisor }
@@ -161,7 +156,8 @@ async function waitForOutcome(start: Start, first: Supervisor, d: Resolved, inte
     const status = readStartStatus(start.slug)
     const own = status?.supervisorPid === supervisor.pid ? status : null
     if (own?.state === 'failed') return done({ kind: 'failed', reason: own.reason ?? 'the supervisor reported a failure' })
-    if (own?.state === 'ready' && !exit && (await isServing(start, supervisor, d))) return done({ kind: 'ready' })
+    const serving = own?.state === 'ready' && !exit ? await servingStack(start, supervisor, d) : null
+    if (serving) return done({ kind: 'ready', stack: serving })
     if (exit) {
       const winner = concurrentWinner(start, supervisor, d.liveness)
       if (winner && !('state' in winner)) return done({ kind: 'already-running', stack: winner })
@@ -216,7 +212,7 @@ async function report(start: Start, supervisor: Supervisor, outcome: Outcome, d:
       out(`${outcome.stack.slug} is already running at ${stackUrls(outcome.stack, start.port)}`)
       return 0
     case 'ready':
-      out(`${start.slug} is ready at ${readyUrls(start, supervisor)}`)
+      out(`${start.slug} is ready at ${stackUrls(outcome.stack, start.port)}`)
       out(`running detached (supervisor pid ${supervisor.pid})${logHint(supervisor)}; ${stopHint}`)
       return 0
     case 'failed':

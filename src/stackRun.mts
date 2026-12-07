@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { Writable } from 'node:stream'
 import type { DescendantTracker } from './descendantTracker.mts'
 import type { ReapedGroup } from './orphans.mts'
-import type { ProbeOptions, ProbeTarget } from './probe.mts'
+import type { Ports, ProbeOptions, ProbeTarget } from './probe.mts'
 import { spawnPrefixed, type PrefixedChild, type SpawnFn } from './processGroup.mts'
 import { describeProcess } from './processIdentity.mts'
 import { writeChildGroups, writeStartStatus, type ChildRecord, type StartStatus } from './state.mts'
@@ -13,6 +13,7 @@ export type SupervisorDeps = {
   ensureRoom?: typeof ensureRoom
   gcRooms?: () => Promise<string[]>
   gcPortRecords?: () => string[]
+  stackPorts?: (slug: string, worktreePath: string) => Promise<Ports>
   ensureRouter?: (port: number) => Promise<void>
   probe?: (target: ProbeTarget, options: ProbeOptions) => Promise<void>
   reapOrphans?: (heldSlug: string) => ReapedGroup[]

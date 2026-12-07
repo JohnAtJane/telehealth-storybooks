@@ -92,7 +92,7 @@ describe('resolveTarget', () => {
     )
   })
 
-  it('falls back to referer when origin is bare localhost', () => {
+  it('does not fall back to referer when origin is bare localhost on a port no stack serves', () => {
     assert.deepEqual(
       resolveTarget(
         {
@@ -103,7 +103,7 @@ describe('resolveTarget', () => {
         },
         stacks,
       ),
-      { port: 3102, slug: 'b', rewriteOrigin: true, stripFetchMetadata: true },
+      { error: 'no-origin', slug: null },
     )
   })
 
@@ -207,6 +207,44 @@ describe('resolveTarget', () => {
   it('does not route a 127.0.0.1 caller by port', () => {
     assert.deepEqual(fromCaller('http://127.0.0.1:6101'), { error: 'unknown-slug', slug: null })
     assert.deepEqual(fromCaller(undefined, 'http://127.0.0.1:6101/iframe.html'), { error: 'unknown-slug', slug: null })
+  })
+
+  it('treats a present Origin as final when it disagrees with the Referer', () => {
+    const routed = (slug: string, port: number) => ({ port, slug, rewriteOrigin: true, stripFetchMetadata: true })
+    const cases: [string, string, unknown][] = [
+      ['http://localhost:6101', 'http://localhost:6102/iframe.html', routed('a', 3101)],
+      ['http://localhost:6102', 'http://localhost:6101/iframe.html', routed('b', 3102)],
+      ['http://localhost:6101', 'http://b.localhost:9000/iframe.html', routed('a', 3101)],
+      ['http://b.localhost:9000', 'http://localhost:6101/iframe.html', routed('b', 3102)],
+      ['http://a.localhost:9000', 'http://b.localhost:9000/iframe.html', routed('a', 3101)],
+      ['http://localhost:7777', 'http://a.localhost:9000/iframe.html', { error: 'no-origin', slug: null }],
+      ['http://localhost:7777', 'http://localhost:6101/iframe.html', { error: 'no-origin', slug: null }],
+      ['http://localhost', 'http://localhost:6101/iframe.html', { error: 'no-origin', slug: null }],
+      ['http://127.0.0.1:6101', 'http://localhost:6101/iframe.html', { error: 'unknown-slug', slug: null }],
+      ['https://evil.example', 'http://localhost:6101/iframe.html', { error: 'unknown-slug', slug: null }],
+      ['null', 'http://localhost:6101/iframe.html', { error: 'unknown-slug', slug: null }],
+      ['http://zzz.localhost:9000', 'http://localhost:6101/iframe.html', { error: 'unknown-slug', slug: 'zzz' }],
+    ]
+    for (const [origin, referer, expected] of cases) assert.deepEqual(fromCaller(origin, referer), expected, `${origin} / ${referer}`)
+  })
+
+  it('keeps the stylesheet-Referer cases: a slug Origin routes, a bare localhost:9000 Referer alone does not', () => {
+    const css = 'http://localhost:9000/telehealth-remote/__federation_expose_TelehealthModule.css'
+    assert.deepEqual(fromCaller('http://a.localhost:9000', css), { port: 3101, slug: 'a', rewriteOrigin: true, stripFetchMetadata: true })
+    assert.deepEqual(fromCaller('http://localhost:6102', css), { port: 3102, slug: 'b', rewriteOrigin: true, stripFetchMetadata: true })
+    assert.deepEqual(fromCaller(undefined, css), { error: 'no-origin', slug: null })
+  })
+
+  it('uses the Origin first for fetch metadata on slug hosts when it disagrees with the Referer', () => {
+    const strip = (origin?: string, referer?: string) => {
+      const target = resolveTarget({ host: 'a.localhost:9000', url: '/telehealth-remote/a.js', origin, referer }, stacks)
+      assert.ok('port' in target)
+      assert.equal(target.slug, 'a')
+      return target.stripFetchMetadata
+    }
+    assert.equal(strip('http://localhost:6102', 'https://evil.example/'), true)
+    assert.equal(strip('https://evil.example', 'http://localhost:6101/'), false)
+    assert.equal(strip('http://127.0.0.1:6101', 'http://a.localhost:9000/'), false)
   })
 
   it('keeps non-remote paths on bare localhost unrouted for a localhost caller', () => {

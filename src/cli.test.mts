@@ -251,9 +251,28 @@ describe('run', () => {
     assert.equal(exitCode, 1)
     assert.deepEqual(removedPorts, [])
     exitCode = undefined
+    out = ''
     await run(['stop', 'gone-333333', '--purge'], deps({ readPortRecord: () => record }))
     assert.equal(exitCode, undefined)
     assert.deepEqual(removedPorts, ['gone-333333'])
+    assert.equal(out, 'Forgot ports for gone-333333\n')
+  })
+
+  it('stop --purge forgets the ports even when the room delete fails, and still exits 1', async () => {
+    const record = { slug: 'gone-333333', worktreePath: '/w/gone', storybookPort: 51001, remotePort: 51002 }
+    const room = { slug: 'gone-333333', worktreePath: '', meetingId: '1', roomUrl: '', hostRoomUrl: '', endDate: '' }
+    const failing = deps({ readPortRecord: () => record, readRoom: () => room, deleteRoom: async () => Promise.reject(new Error('No Whereby API key available to delete the room')) })
+    await run(['stop', 'gone-333333', '--purge'], failing)
+    assert.deepEqual(removedPorts, ['gone-333333'])
+    assert.equal(out, 'Forgot ports for gone-333333\n')
+    assert.equal(err, 'No Whereby API key available to delete the room\n')
+    assert.equal(exitCode, 1)
+  })
+
+  it('stop --purge of a live stack with no room or ports says so', async () => {
+    stacks = [stack('a-111111', 42)]
+    await run(['stop', 'a-111111', '--purge'], deps())
+    assert.equal(out, 'Stopping a-111111\nStopped a-111111\nNo room or ports recorded for a-111111\n')
   })
 
   it('room prints guest and host urls, exits 1 without a record', async () => {

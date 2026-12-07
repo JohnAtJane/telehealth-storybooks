@@ -264,6 +264,16 @@ describe('startRouter', () => {
     assert.match(reply.body, new RegExp(`href="http://localhost:${storybookB.port}/"`))
   })
 
+  it('lists no stacks on an error page served for a Host that is not localhost', async () => {
+    for (const host of ['127.0.0.1:9000', 'rebound.example:9000']) {
+      const reply = await request(routerPort, '/', { host })
+      assert.equal(reply.status, 502, host)
+      assert.doesNotMatch(reply.body, /href=|Running stacks|No stacks are running/, host)
+      assert.match(reply.body, /Run <code>tsb ls<\/code> to list running stacks/, host)
+      assert.doesNotMatch(reply.body, new RegExp(String(storybookA.port)), host)
+    }
+  })
+
   it('renders a no-origin page with status 421', async () => {
     const reply = await request(routerPort, '/telehealth-remote/a.js', { host: 'localhost:9000' })
     assert.equal(reply.status, 421)

@@ -53,7 +53,7 @@ function callerOf(url: string | undefined, stacks: Stack[]): Caller | undefined 
 }
 
 const routingCaller = (origin: string | undefined, referer: string | undefined, stacks: Stack[]) =>
-  callerOf(origin, stacks) ?? callerOf(referer, stacks)
+  origin ? callerOf(origin, stacks) : callerOf(referer, stacks)
 
 const remoteRoute = (stack: Stack, rewriteOrigin: boolean, stripFetchMetadata: boolean): Route => ({
   port: stack.remotePort,
@@ -62,11 +62,14 @@ const remoteRoute = (stack: Stack, rewriteOrigin: boolean, stripFetchMetadata: b
   stripFetchMetadata,
 })
 
+export function isLocalhostName(hostOrUrl: string): boolean {
+  const hostname = hostnameOf(hostOrUrl)
+  return hostname === 'localhost' || hostname.endsWith('.localhost')
+}
+
 function isLocalCaller(origin?: string, referer?: string): boolean {
   const caller = origin || referer
-  if (!caller) return false
-  const hostname = hostnameOf(caller)
-  return hostname === 'localhost' || hostname.endsWith('.localhost')
+  return caller ? isLocalhostName(caller) : false
 }
 
 export function resolveTarget(req: RouteRequest, stacks: Stack[]): Target {

@@ -6,7 +6,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 import { freePorts, isPortFree } from './ports.mts'
 import { describeProcess } from './processIdentity.mts'
-import { choosePorts, gcPortRecords, stickyPortsFor } from './stickyPorts.mts'
+import { acquireSlugLock, SlugLockedError } from './slugLock.mts'
+import { choosePorts, gcPortRecords, PORTS_LOCK, stickyPortsFor } from './stickyPorts.mts'
 import { onMalformedRecord, readPortRecord, tsbHome, writePortRecord, writeStack } from './state.mts'
 
 const originalHome = process.env.TSB_HOME
@@ -84,6 +85,14 @@ describe('choosePorts', () => {
     assert.deepEqual(await choosePorts({ storybook: 8008, remote: 9000 }, new Set([51001]), deps), { remote: 52003, storybook: 52004 })
   })
 
+  it('applies the free check to fresh ports too', async () => {
+    const { deps } = allocating([52001, 52002], [52003, 52004])
+    const checked: number[] = []
+    const busy = { ...deps, isPortFree: async (port: number) => (checked.push(port), port !== 52002) }
+    assert.deepEqual(await choosePorts(null, new Set(), busy), { remote: 52003, storybook: 52004 })
+    assert.deepEqual(checked, [52002, 52004, 52003])
+  })
+
   it('reallocates a previous pair that names one port twice', async () => {
     const { deps } = allocating([52001, 52002])
     assert.deepEqual(await choosePorts({ storybook: 51001, remote: 51001 }, new Set(), deps), { remote: 52001, storybook: 52002 })
@@ -127,6 +136,36 @@ describe('stickyPortsFor', () => {
     })
     const again = allocating([52006, 52007])
     assert.deepEqual(await stickyPortsFor('a-111111', '/w/a', again.deps), { remote: 52006, storybook: 52007 })
+  })
+
+  it('gives concurrent starts of different slugs different ports, even when the allocator repeats itself', async () => {
+    const slowFree = () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 20))
+    const deps = { isPortFree: slowFree, freePorts: async () => [52001, 52002] }
+    const fallback = { ...deps, freePorts: (() => {
+      let call = 0
+      return async () => (call++ === 0 ? [52001, 52002] : [52003, 52004])
+    })() }
+    const [a, b] = await Promise.all([stickyPortsFor('a-111111', '/w/a', deps), stickyPortsFor('b-222222', '/w/b', fallback)])
+    const ports = [a.remote, a.storybook, b.remote, b.storybook]
+    assert.equal(new Set(ports).size, 4, JSON.stringify({ a, b }))
+    assert.equal(fs.existsSync(path.join(tsbHome(), 'stacks', `${PORTS_LOCK}.lock`)), false)
+  })
+
+  it('waits for the ports lock and gives up after its timeout', async () => {
+    const release = acquireSlugLock(PORTS_LOCK)
+    const { deps } = allocating([52001, 52002])
+    let settled = false
+    const waiting = stickyPortsFor('a-111111', '/w/a', { ...deps, lockTimeoutMs: 5000 }).finally(() => (settled = true))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(settled, false)
+    release()
+    assert.deepEqual(await waiting, { remote: 52001, storybook: 52002 })
+    const held = acquireSlugLock(PORTS_LOCK)
+    try {
+      await assert.rejects(stickyPortsFor('a-111111', '/w/a', { lockTimeoutMs: 100 }), SlugLockedError)
+    } finally {
+      held()
+    }
   })
 
   it('ignores a malformed record and replaces it', async () => {

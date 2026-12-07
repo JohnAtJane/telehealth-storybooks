@@ -10,7 +10,6 @@ import { describeProcess } from './processIdentity.mts'
 import { ROUTER_PORT, routerPort } from './router.mts'
 import { localStackUrl, slugFor, stackUrl } from './slug.mts'
 import { acquireSlugLock, SlugLockedError } from './slugLock.mts'
-import { stickyPortsFor } from './stickyPorts.mts'
 import { Abort, reportStatus, saveChildGroups, startChild, whenStopped, type Run } from './stackRun.mts'
 import { isAlive, readChildGroups, readLiveStacks, writeStack, type Stack } from './state.mts'
 import { RoomGuardRefusedError } from './whereby.mts'
@@ -211,7 +210,7 @@ export async function startStack(run: Run, worktreePath: string): Promise<void> 
   if (buildCode === null) return
   if (buildCode !== 0) throw new Abort(`build failed with code ${buildCode}`, buildCode)
 
-  const { remote, storybook } = await stickyPortsFor(slug, worktreePath)
+  const { remote, storybook } = await run.deps.stackPorts(slug, worktreePath)
   const roomEnv = await roomEnvFor(run, slug, worktreePath)
   if (run.stopped.aborted) return
   for (const spec of planProcesses(worktreePath, { remote, storybook }, roomEnv)) startDevServer(run, spec)

@@ -31,7 +31,8 @@ function hint(error: PageError): string {
   }
 }
 
-function stackList(stacks: Stack[], port: number): string {
+function stackList(stacks: Stack[] | null, port: number): string {
+  if (stacks === null) return '<p>Run <code>tsb ls</code> to list running stacks.</p>'
   if (stacks.length === 0) return '<p>No stacks are running.</p>'
   const items = stacks
     .map(({ slug, storybookPort }) => {
@@ -43,7 +44,7 @@ function stackList(stacks: Stack[], port: number): string {
   return `<p>Running stacks:</p><ul>${items}</ul>`
 }
 
-export function errorPage(error: PageError, slug: string | null, stacks: Stack[], port = 9000): string {
+export function errorPage(error: PageError, slug: string | null, stacks: Stack[] | null, port = 9000): string {
   const title = headline(error, slug)
   return `<!doctype html>
 <html lang="en">
