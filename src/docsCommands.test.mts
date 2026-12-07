@@ -38,5 +38,13 @@ describe('documented tsb commands', () => {
       })
       assert.deepEqual(rejected, [])
     })
+
+    it(`${doc} documents the localhost URL for browsers that block *.localhost`, () => {
+      const commands = documentedCommands(fs.readFileSync(path.join(REPO, doc), 'utf8'))
+      assert.ok(commands.some((command) => /^tsb url --localhost --dir <[^>]+>$/.test(command)), 'tsb url --localhost --dir')
+      assert.ok(commands.some((command) => /^tsb url --localhost --dir <[^>]+> --story <[^>]+>$/.test(command)), 'tsb url --localhost --story')
+      const localhost = parseArgs(argv('tsb url --localhost --dir <worktree> --story <story-id>'))
+      assert.deepEqual(localhost, { name: 'url', target: { dir: 'x' }, story: 'x', localhost: true })
+    })
   }
 })

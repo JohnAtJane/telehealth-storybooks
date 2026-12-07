@@ -21,10 +21,11 @@ description: Use when you need the telehealth Storybook of your own admin-app-mo
    ```bash
    curl -s <url>/index.json | node -pe 'Object.values(JSON.parse(require("fs").readFileSync(0, "utf8")).entries).filter((e) => e.title.startsWith("Telehealth Remote/")).map((e) => e.id + "  " + e.name).join("\n")'
    ```
+   If your browser blocks `*.localhost` (Claude in Chrome under some organization policies), use `tsb url --localhost --dir <worktree>` (or `tsb url --localhost --dir <worktree> --story <story-id>`) instead: it prints the same stack's `http://localhost:<port>` URL. Grant camera and microphone to that origin; the browser asks once per stack port, and the port stays the same across restarts. Never use `127.0.0.1:<port>`: the router does not route it.
 4. Do the work against that URL only.
 5. When finished: `tsb stop --dir <worktree>`. The room is kept for next time.
 
-`tsb ls --json` lists every running stack (`slug`, `url`, `branch`, `worktreePath`, `roomUrl`). `branch` is `null` for a detached worktree: match your stack by worktree path. Several worktrees, sessions or agents can each run their own stack at once.
+`tsb ls --json` lists every running stack (`slug`, `url`, `localUrl`, `branch`, `worktreePath`, `roomUrl`). `branch` is `null` for a detached worktree: match your stack by worktree path. Several worktrees, sessions or agents can each run their own stack at once.
 
 ## Guardrails
 
@@ -43,7 +44,7 @@ description: Use when you need the telehealth Storybook of your own admin-app-mo
 - A second participant opens the same story iframe URL plus `&roomUrl=<encodeURIComponent($GUEST)>` in another browser context. The guest page shows "You're almost there", not "Ready to join?": wait for the `Enter waiting room` button and click it. Rooms are locked: the host tab then shows an admit button (role `button`, name `[missing "en.views.telehealth.call.admit.action" translation]`) that lets the guest in.
 - Count participants as `[data-testid="participant-tile"][role="group"]` elements, never `video` elements (there can be more). Names are not unique: the self tile is labelled "Your video".
 - The console error "Store does not have a valid reducer" is expected in Storybook. Ignore it.
-- Remote assets (`/telehealth-remote/*`, `mf-manifest.json`) load from bare `http://localhost:9000`. The router routes them to the right stack by the page's Origin or Referer. This is expected.
+- Remote assets (`/telehealth-remote/*`, `mf-manifest.json`) load from bare `http://localhost:9000`. The router routes them to the right stack by the page's Origin or Referer, also from a `localhost:<port>` page. This is expected.
 - Storybook has no monolith translations, so in-call labels render as keys such as `[missing "en.views.telehealth.call.admit.action" translation]`.
 - Playwright: use your own install, for example in a scratch directory `npm init -y && npm i playwright && npx playwright install chromium`. Then:
   ```js
@@ -68,4 +69,5 @@ description: Use when you need the telehealth Storybook of your own admin-app-mo
 | Branch switched in the worktree | `tsb url` and `tsb stop --dir <worktree>` still find the running stack. The next `tsb start` uses a new slug, URL and room. |
 | Editing a story file drops the call | Story hot reload remounts the App. Rejoin. |
 | Edited a component, nothing re-renders | Component-level HMR does not apply in this Storybook setup, also on plain `pnpm start`. Reload the story tab; a story remount is not enough. |
+| `<slug>.localhost` is blocked by the browser or its policy | Use `tsb url --localhost --dir <worktree>`. Do not try `127.0.0.1`. |
 | CSS `url()` image answers 421 | Known: its `Referer` is bare `localhost:9000`, so the router cannot tell the stack. Not your code. |

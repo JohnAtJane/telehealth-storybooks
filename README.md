@@ -49,7 +49,7 @@ cd <worktree>
 tsb start
 ```
 
-It builds the dependency packages, starts the dev servers and prints `tsb: <slug> is ready at http://<slug>.localhost:9000`. Open that URL. Ctrl-C stops the stack and keeps its room.
+It builds the dependency packages, starts the dev servers and prints `tsb: <slug> is ready at http://<slug>.localhost:9000 and http://localhost:<port>`. Open the first URL; the second is for [browsers that block `*.localhost`](#browsers-that-block-localhost). Ctrl-C stops the stack and keeps its room.
 
 ### Several worktrees or sessions in parallel
 
@@ -68,18 +68,29 @@ Stop one with `tsb stop <slug>`, or `tsb stop` from inside its worktree.
 |---|---|
 | `tsb start [--dir <path>]` | Run the stack of the worktree containing `<path>` (default: current directory) in the foreground. Ctrl-C stops it. |
 | `tsb start --detach [--dir <path>]` | Run it in the background and exit once it is ready. See [Agent mode](#agent-mode). |
-| `tsb url [--dir <path>] [--story <id>]` | Print only the worktree's stack URL, or with `--story` its story iframe URL `<url>/iframe.html?id=<id>&viewMode=story`. Exits 1 if the worktree has no running stack. |
+| `tsb url [<slug> \| --dir <path>] [--localhost] [--story <id>]` | Print only the URL of the stack named by slug, or of the worktree's stack, or with `--story` its story iframe URL `<url>/iframe.html?id=<id>&viewMode=story`. `--localhost` prints its `http://localhost:<port>` URL instead (see [Browsers that block `*.localhost`](#browsers-that-block-localhost)). Exits 1 if there is no such running stack. |
 | `tsb doctor [--dir <path>]` | Check Node, pnpm, the worktree, dependencies, `*.localhost` DNS, the router port and the Whereby key. Exits 1 if a `FAIL` check is not ok. |
 | `tsb ls [--json]` | List running stacks: `SLUG  BRANCH  URL  ROOM  UPTIME`, or JSON (see below). |
-| `tsb stop [<slug> \| --dir <path>] [--purge]` | Stop the stack named by slug, or the stack of the worktree containing `<path>` (default: current directory), including one that is still starting. SIGTERMs its supervisor, only after checking its pid still has the start time tsb recorded (a reused pid is never signalled), then waits up to 30s for it to exit (exit 1 if it has not). `--purge` also deletes its Whereby room, even if the stack is not running. |
+| `tsb stop [<slug> \| --dir <path>] [--purge]` | Stop the stack named by slug, or the stack of the worktree containing `<path>` (default: current directory), including one that is still starting. SIGTERMs its supervisor, only after checking its pid still has the start time tsb recorded (a reused pid is never signalled), then waits up to 30s for it to exit (exit 1 if it has not). `--purge` also deletes its Whereby room and forgets its ports, even if the stack is not running. |
 | `tsb room [<slug> \| --dir <path>] [--json]` | Print the guest and host room URLs of the stack named by slug, or of the worktree containing `<path>` (default: current directory), or JSON (see below). Works whether or not the stack is running. |
-| `tsb gc` | Delete rooms whose worktree is no longer a git worktree, or whose worktree has since switched to another branch, and print their slugs. Also SIGKILLs dev servers left running by a killed supervisor (only process groups whose working directories are inside that stack's worktree), including helpers they detached into their own process group, such as the Module Federation DTS types broker on port 16322. A helper that a process outside the stack still connects to (the broker is one per machine, so another stack may be using it) is left running and retried on the next `tsb gc` or `tsb start`. Removes slug locks whose owner pid is dead. `tsb start` does the same before it starts. |
+| `tsb gc` | Delete rooms whose worktree is no longer a git worktree, or whose worktree has since switched to another branch, and print their slugs. Also SIGKILLs dev servers left running by a killed supervisor (only process groups whose working directories are inside that stack's worktree), including helpers they detached into their own process group, such as the Module Federation DTS types broker on port 16322. A helper that a process outside the stack still connects to (the broker is one per machine, so another stack may be using it) is left running and retried on the next `tsb gc` or `tsb start`. Removes slug locks whose owner pid is dead, and the remembered ports of stale worktrees. `tsb start` does the same before it starts. |
 | `tsb router stop` | Stop the shared router on port 9000: SIGTERM the pid its `/__tsb/health` reports, only if `~/.tsb/router.pid` names the same pid. |
 | `tsb launch-config [--dir <path>]` | Add a `tsb-<slug>` entry to the main checkout's `.claude/launch.json` so Claude Code can start the stack. Refuses unless that file is gitignored, and never overwrites invalid JSON. |
 
 Unknown commands or missing arguments print usage and exit 2.
 
 `--dir` resolves the git worktree containing `<path>` and the slug that `tsb start` would give it. If the worktree switched branches since its stack started, `tsb url` and `tsb stop --dir <path>` still find that stack by its worktree path.
+
+### Browsers that block `*.localhost`
+
+Some browsers cannot open `http://<slug>.localhost:9000`, for example Claude in Chrome under an organization policy that blocks `*.localhost` but allows `http://localhost:<port>`. Every stack is also reachable at `http://localhost:<port>`, its own Storybook dev server:
+
+```bash
+tsb url --localhost --dir <worktree>
+tsb url --localhost --dir <worktree> --story <story-id>
+```
+
+Both URLs work at the same time and serve the same stack. The page still loads the remote from `http://localhost:9000/telehealth-remote/...`; the router sends those requests to the stack whose Storybook port is in their `Origin` or `Referer`. A stack keeps its ports across restarts (they are remembered in `~/.tsb/ports/<slug>.json`, and reused while they are free), so the browser asks for camera and microphone permission once per stack port, not on every restart. `127.0.0.1:<port>` is not an alternative: the router never routes requests from it.
 
 ### Port 9000 conflict with `pnpm start`
 
@@ -121,6 +132,7 @@ The keys below are stable; new keys may be added.
   {
     "slug": "feat-a-1a2b3c",
     "url": "http://feat-a-1a2b3c.localhost:9000",
+    "localUrl": "http://localhost:53124",
     "branch": "feat/a",
     "worktreePath": "/path/to/worktree",
     "roomUrl": "https://jane-dev.whereby.com/tsb-1a2b3c-feat-a...",
@@ -130,7 +142,7 @@ The keys below are stable; new keys may be added.
 ]
 ```
 
-`branch` is `null` on a detached HEAD and `roomUrl` is `null` without a tsb room.
+`localUrl` is the stack's `http://localhost:<port>` URL. `branch` is `null` on a detached HEAD and `roomUrl` is `null` without a tsb room.
 
 `tsb room --dir <path> --json` (or `tsb room <slug> --json`) prints:
 
@@ -184,13 +196,14 @@ Without a match, `tsb stop --purge` refuses and names the cache file to remove b
 
 ## How it works
 
-One router on `127.0.0.1:9000` fronts every stack. A page on `http://<slug>.localhost:9000` is routed by its subdomain. Storybook loads the remote from the bare `http://localhost:9000/telehealth-remote/...`, and those requests are routed by their `Origin` or `Referer`, which still names the slug. Each stack's dev servers listen on free `127.0.0.1` ports, and each stack joins its own locked room.
+One router on `127.0.0.1:9000` fronts every stack. A page on `http://<slug>.localhost:9000` is routed by its subdomain. Storybook loads the remote from the bare `http://localhost:9000/telehealth-remote/...`, and those requests are routed by their `Origin` or `Referer`, which still names the slug. A page on `http://localhost:<port>` is served by that stack's Storybook dev server directly, and its remote requests are routed by the Storybook port in their `Origin` or `Referer`. Each stack's dev servers listen on `127.0.0.1` ports that stay the same across restarts while they are free, and each stack joins its own locked room.
 
 ```mermaid
 flowchart LR
   subgraph browser["Browser"]
     tabA["Tab: feat-a-1a2b3c.localhost:9000"]
     tabB["Tab: feat-b-4d5e6f.localhost:9000"]
+    tabL["Tab: localhost:#lt;port of Storybook B#gt;"]
   end
   router["tsb router on 127.0.0.1:9000<br/>routes by subdomain, Origin or Referer"]
   subgraph stackA["Stack of worktree A"]
@@ -205,6 +218,8 @@ flowchart LR
   roomB[("Locked jane-dev room B")]
   tabA --> router
   tabB --> router
+  tabL -->|page| sbB
+  tabL -->|"/telehealth-remote/*"| router
   router --> sbA
   router --> rmA
   router --> sbB
@@ -232,18 +247,18 @@ sequenceDiagram
   sup->>sup: Build the dependency packages
   sup->>whereby: Ensure the room: reuse it with ownership proof, or create it
   whereby-->>sup: Locked room
-  sup->>servers: Start Storybook and the remote on free 127.0.0.1 ports
+  sup->>servers: Start Storybook and the remote on their remembered 127.0.0.1 ports, or free ones
   sup->>servers: Probe mf-manifest.json and index.json
   sup->>sup: Write the stack and status files
   sup-->>cli: Ready
-  cli-->>user: tsb: #lt;slug#gt; is ready at #lt;url#gt;
+  cli-->>user: tsb: #lt;slug#gt; is ready at #lt;url#gt; and #lt;localhost url#gt;
 ```
 
 ## Dev-server-only guard
 
 tsb only fronts local dev servers it started itself:
 
-- The router listens on `127.0.0.1` and proxies only to `127.0.0.1:<port>` of live tsb stacks.
+- The router listens on `127.0.0.1` and proxies only to `127.0.0.1:<port>` of live tsb stacks. A remembered port never routes anything: only the ports of a live stack do.
 - A stack becomes routable only after its dev servers pass a probe (the remote's `mf-manifest.json` and Storybook's `index.json`).
 - It only spawns `pnpm dev` and `pnpm exec storybook dev`, with `NODE_ENV=development`, and refuses to start if `NODE_ENV=production` is set.
 - Both dev servers listen on `127.0.0.1` only (`--host 127.0.0.1`), so the Storybook preview and its host room URL never reach the LAN. The remote runs with `--config src/remoteDevServer.cjs` from tsb, which loads the remote's own `rspack.config.js` unchanged except for pointing the HMR client at the page's hostname, because webpack-dev-server refuses HMR sockets whose `Host` differs from the page `Origin`.
@@ -254,8 +269,8 @@ tsb only fronts local dev servers it started itself:
 
 - **Port 9000 busy:** the reverse proxy of the repo's root `pnpm start` holds it. Run one or the other, never both.
 - **A start fails:** it prints the failure and `tsb: see <log>`. The full output is in `~/.tsb/logs/<slug>.log`.
-- **Error page on port 9000:** a request to `localhost:9000` with no `Origin` or `Referer` (for example typed into the address bar) shows an error page listing live stacks, never another worktree's code. The same page at your slug URL means your stack is not running.
-- **Camera and microphone permission** is per origin, so each slug URL asks once. Rooms are sticky, so it will not ask again on restart.
+- **Error page on port 9000:** a request to `localhost:9000` with no `Origin` or `Referer` (for example typed into the address bar) shows an error page listing live stacks and both of their URLs, never another worktree's code. The same page at your slug URL means your stack is not running.
+- **Camera and microphone permission** is per origin, so each slug URL, and each stack's `localhost:<port>` URL, asks once. Rooms and ports are sticky, so it will not ask again on restart. If a remembered port was taken while the stack was stopped, the stack gets a new port and the browser asks again.
 - **CSS `url()` images may answer 421:** they are requested with the stylesheet's bare `localhost:9000` URL as `Referer`, so the router cannot tell which stack they belong to.
 - **DTS helpers bind 127.0.0.1, so live type sync is off:** tsb preloads `src/loopbackListen.cjs` through `NODE_OPTIONS` into the remote's processes only. Any server there that names no host, such as the Module Federation DTS types broker on port 16322 and the per-remote types server, binds `127.0.0.1` instead of every interface. The DTS publisher dials the broker at the machine's LAN IPv4 address, so it cannot connect. A tsb stack runs no other remote that would consume those types, so Storybook is unaffected.
 - **Component edits do not re-render:** the remote applies the hot update, but React Refresh does not re-render across the Module Federation boundary. This is pre-existing admin behaviour; plain `pnpm start` behaves the same.

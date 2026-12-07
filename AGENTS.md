@@ -27,6 +27,12 @@ A tsb router holding port 9000 is normal, not a conflict.
 Only use the URL that `tsb url` prints for your worktree. Never use `localhost:8008`
 or another stack's URL: those serve other branches' code.
 
+If your browser blocks `*.localhost` (Claude in Chrome under some organization policies),
+use `tsb url --localhost --dir <worktree>` or `tsb url --localhost --dir <worktree> --story <story-id>`
+instead: it prints this stack's `http://localhost:<port>` URL. It serves the same stack.
+Grant camera and microphone to that origin; the browser asks once per stack port, and the port
+stays the same across restarts. Never use `127.0.0.1:<port>`: the router does not route it.
+
 ### Video calls
 - Capture the guest `roomUrl` (not secret) into a variable:
   `GUEST="$(tsb room --dir <worktree> --json | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).roomUrl')"`.
@@ -53,10 +59,11 @@ or another stack's URL: those serve other branches' code.
   never reaches "Ready to join?".
 - The console error "Store does not have a valid reducer" is expected in Storybook. Ignore it.
 - Remote assets (`/telehealth-remote/*`, `mf-manifest.json`) load from bare `http://localhost:9000`.
-  The router routes them to the right stack by the page's Origin or Referer. This is expected.
+  The router routes them to the right stack by the page's Origin or Referer, also from a
+  `localhost:<port>` page. This is expected.
 
 ### Inspect and stop
-- `tsb ls --json` lists every running stack (`slug`, `url`, `branch`, `worktreePath`, `roomUrl`).
+- `tsb ls --json` lists every running stack (`slug`, `url`, `localUrl`, `branch`, `worktreePath`, `roomUrl`).
   `branch` is `null` for a detached worktree: match your stack by `worktreePath`, not branch.
 - When you are finished: `tsb stop --dir <worktree>`. This keeps the room for next time.
 - Only use `tsb stop --dir <worktree> --purge` when told to: it deletes the room.
