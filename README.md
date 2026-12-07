@@ -90,7 +90,7 @@ tsb url --localhost --dir <worktree>
 tsb url --localhost --dir <worktree> --story <story-id>
 ```
 
-Both URLs work at the same time and serve the same stack. The page still loads the remote from `http://localhost:9000/telehealth-remote/...`; the router sends those requests to the stack whose Storybook port is in their `Origin` or `Referer`. A stack keeps its ports across restarts (they are remembered in `~/.tsb/ports/<slug>.json`, and reused while they are free), so the browser asks for camera and microphone permission once per stack port, not on every restart. `127.0.0.1:<port>` is not an alternative: the router never routes requests from it.
+Both URLs work at the same time and serve the same stack. The page still loads the remote from `http://localhost:9000/telehealth-remote/...`; the router sends those requests to the stack whose Storybook port is in their `Origin` (or, only when there is no `Origin`, their `Referer`). A stack keeps its ports across restarts (they are remembered in `~/.tsb/ports/<slug>.json`, and reused while they are free), so the browser asks for camera and microphone permission once per stack port, not on every restart. `127.0.0.1:<port>` is not an alternative: the router never routes requests from it.
 
 ### Port 9000 conflict with `pnpm start`
 
@@ -196,7 +196,7 @@ Without a match, `tsb stop --purge` refuses and names the cache file to remove b
 
 ## How it works
 
-One router on `127.0.0.1:9000` fronts every stack. A page on `http://<slug>.localhost:9000` is routed by its subdomain. Storybook loads the remote from the bare `http://localhost:9000/telehealth-remote/...`, and those requests are routed by their `Origin` or `Referer`, which still names the slug. A page on `http://localhost:<port>` is served by that stack's Storybook dev server directly, and its remote requests are routed by the Storybook port in their `Origin` or `Referer`. Each stack's dev servers listen on `127.0.0.1` ports that stay the same across restarts while they are free, and each stack joins its own locked room.
+One router on `127.0.0.1:9000` fronts every stack. A page on `http://<slug>.localhost:9000` is routed by its subdomain. Storybook loads the remote from the bare `http://localhost:9000/telehealth-remote/...`, and those requests are routed by their `Origin` or `Referer`, which still names the slug. A page on `http://localhost:<port>` is served by that stack's Storybook dev server directly, and its remote requests are routed by the Storybook port in their `Origin` or `Referer`. A present `Origin` is final: the `Referer` is used only when there is no `Origin`. Each stack's dev servers listen on `127.0.0.1` ports that stay the same across restarts while they are free, and each stack joins its own locked room.
 
 ```mermaid
 flowchart LR

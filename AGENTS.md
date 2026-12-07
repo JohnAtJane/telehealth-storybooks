@@ -30,8 +30,10 @@ or another stack's URL: those serve other branches' code.
 If your browser blocks `*.localhost` (Claude in Chrome under some organization policies),
 use `tsb url --localhost --dir <worktree>` or `tsb url --localhost --dir <worktree> --story <story-id>`
 instead: it prints this stack's `http://localhost:<port>` URL. It serves the same stack.
-Grant camera and microphone to that origin; the browser asks once per stack port, and the port
-stays the same across restarts. Never use `127.0.0.1:<port>`: the router does not route it.
+Grant camera and microphone to that origin; the browser asks once per stack port. A restart reuses
+the port while it is free; if something else took it, the stack gets a new port and the browser
+asks for camera permission again. Always use the URL `tsb url --localhost` prints now.
+Never use `127.0.0.1:<port>`: the router does not route it.
 
 ### Video calls
 - Capture the guest `roomUrl` (not secret) into a variable:
