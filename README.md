@@ -11,10 +11,10 @@
 
 ## Install
 
-tsb is not published yet. Clone it anywhere, for example `~/tools/telehealth-storybooks`; `<path to your tsb clone>` below means that directory:
+Clone tsb anywhere, for example `~/tools/telehealth-storybooks`; `<path to your tsb clone>` below means that directory:
 
 ```bash
-git clone <tsb repository URL: TBD> <path to your tsb clone>
+git clone git@github.com:JohnAtJane/telehealth-storybooks.git <path to your tsb clone>
 cd <path to your tsb clone>
 npm ci
 npm link
