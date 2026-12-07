@@ -1,0 +1,26 @@
+{
+  "name": "tsb",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "tsb": "src/cli.mts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --disable-warning=DEP0060 --test 'src/**/*.test.mts'",
+    "types:check": "tsc"
+  },
+  "devDependencies": {
+    "@types/http-proxy": "^1.17.17",
+    "@types/node": "^22",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.65.2",
+    "typescript": "^5.8",
+    "ws": "^8.23.1"
+  },
+  "dependencies": {
+    "http-proxy": "^1.18.1"
+  }
+}
