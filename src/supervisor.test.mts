@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { SPAWN_ESCAPEE, parseEscapee, type Escapee } from './escapee.fixture.mts'
 import { slugFor } from './slug.mts'
 import { listChildGroups, onMalformedRecord, readPortRecord, readStartStatus, removeStack, tsbHome, writeChildGroups, writeStack, type RoomRecord, type Stack } from './state.mts'
+import { acquireSlugLock } from './slugLock.mts'
+import { PORTS_LOCK, stickyPortsFor } from './stickyPorts.mts'
 import { currentBootTime, describeProcess } from './processIdentity.mts'
 import { probeDevServers } from './probe.mts'
 import { KILL_GRACE_MS } from './processGroup.mts'
@@ -446,6 +448,21 @@ describe('runStack', () => {
       [readStartStatus(slug())?.state, readStartStatus(slug())?.reason, readStartStatus(slug())?.exitCode],
       ['failed', 'build failed with code 3', 3],
     )
+  })
+
+  it('fails with a ports-lock message, not a slug-lock one, when another start holds the ports lock too long', async () => {
+    const release = acquireSlugLock(PORTS_LOCK)
+    try {
+      const { deps: d, exited } = deps({ stackPorts: (s, w) => stickyPortsFor(s, w, { lockTimeoutMs: 100 }) })
+      await runStack(worktree, d)
+      assert.equal(await exited, 1)
+      const reason = readStartStatus(slug())?.reason ?? ''
+      assert.match(reason, /^could not reserve this stack's ports within 0\.1s: the ports lock .*_ports\.lock is held by running pid \d+, another tsb start choosing its ports; wait for it, then run tsb start again$/)
+      assert.doesNotMatch(reason, /already running|is locked by/)
+      assert.match(stderr.text(), /could not reserve this stack's ports/)
+    } finally {
+      release()
+    }
   })
 
   it('reports the dev server exit as the failure when one dies before the stack is ready', async () => {

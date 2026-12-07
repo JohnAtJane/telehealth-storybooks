@@ -10,6 +10,15 @@ export const PORTS_LOCK = '_ports'
 const PORTS_LOCK_TIMEOUT_MS = 10_000
 const PORTS_LOCK_RETRY_MS = 25
 
+export class PortsLockBusyError extends Error {
+  override name = 'PortsLockBusyError'
+  constructor(locked: SlugLockedError, timeoutMs: number) {
+    super(
+      `could not reserve this stack's ports within ${timeoutMs / 1000}s: the ports lock ${locked.file} is held by running pid ${locked.pid}, another tsb start choosing its ports; wait for it, then run tsb start again`,
+    )
+  }
+}
+
 export type PortDeps = {
   isPortFree?: (port: number) => Promise<boolean>
   freePorts?: (n: number) => Promise<number[]>
@@ -47,7 +56,8 @@ async function withPortsLock<T>(timeoutMs: number, work: () => Promise<T>): Prom
       release = acquireSlugLock(PORTS_LOCK)
       break
     } catch (error) {
-      if (!(error instanceof SlugLockedError) || Date.now() >= deadline) throw error
+      if (!(error instanceof SlugLockedError)) throw error
+      if (Date.now() >= deadline) throw new PortsLockBusyError(error, timeoutMs)
       await sleep(PORTS_LOCK_RETRY_MS)
     }
   }

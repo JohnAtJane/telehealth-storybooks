@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { freePorts, isPortFree } from './ports.mts'
 import { describeProcess } from './processIdentity.mts'
 import { acquireSlugLock, SlugLockedError } from './slugLock.mts'
-import { choosePorts, gcPortRecords, PORTS_LOCK, stickyPortsFor } from './stickyPorts.mts'
+import { choosePorts, gcPortRecords, PORTS_LOCK, PortsLockBusyError, stickyPortsFor } from './stickyPorts.mts'
 import { onMalformedRecord, readPortRecord, tsbHome, writePortRecord, writeStack } from './state.mts'
 
 const originalHome = process.env.TSB_HOME
@@ -162,7 +162,16 @@ describe('stickyPortsFor', () => {
     assert.deepEqual(await waiting, { remote: 52001, storybook: 52002 })
     const held = acquireSlugLock(PORTS_LOCK)
     try {
-      await assert.rejects(stickyPortsFor('a-111111', '/w/a', { lockTimeoutMs: 100 }), SlugLockedError)
+      await assert.rejects(stickyPortsFor('a-111111', '/w/a', { lockTimeoutMs: 100 }), (error: Error) => {
+        assert.ok(error instanceof PortsLockBusyError)
+        assert.ok(!(error instanceof SlugLockedError))
+        const file = path.join(tsbHome(), 'stacks', `${PORTS_LOCK}.lock`)
+        assert.equal(
+          error.message,
+          `could not reserve this stack's ports within 0.1s: the ports lock ${file} is held by running pid ${process.pid}, another tsb start choosing its ports; wait for it, then run tsb start again`,
+        )
+        return true
+      })
     } finally {
       held()
     }
